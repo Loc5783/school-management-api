@@ -7,15 +7,9 @@ import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
 
-const formatDate = (value) => {
-  if (!value) return '—';
-  const str = String(value).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    const [yyyy, mm, dd] = str.split('-');
-    return `${dd}/${mm}/${yyyy}`;
-  }
-  return new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-};
+import { formatVietnamDate } from '../utils/dateHelpers';
+
+const formatDate = (value) => formatVietnamDate(value, '—');
 
 const STATUS_LABELS = {
   pending: 'Chờ duyệt',

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
-import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
+import { formatVietnamDate, getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
 import {
   deleteEmployeeMedia,
   fetchEmployeeMediaBlob,
@@ -166,7 +166,7 @@ function MediaGalleryCard({ employeeId, item, canManageHr, onPreview, onDelete, 
     : 'Liên kết ngoài';
 
   const uploadedDate = item.uploadedAt
-    ? new Date(item.uploadedAt).toLocaleDateString('vi-VN')
+    ? formatVietnamDate(item.uploadedAt, '')
     : '';
 
   return (
@@ -289,11 +289,7 @@ const STATUS_LABELS = {
   resigned: 'Đã nghỉ việc'
 };
 
-const formatViDate = (val) => {
-  if (!val) return 'Chưa cập nhật';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? 'Chưa cập nhật' : d.toLocaleDateString('vi-VN');
-};
+const formatViDate = (val) => formatVietnamDate(val, 'Chưa cập nhật');
 
 const calcAge = (birthDate) => {
   const birthYmd = toVietnamDateInput(birthDate);

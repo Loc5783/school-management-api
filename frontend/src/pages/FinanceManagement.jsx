@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction, alertDialog } from '../utils/confirmDialog';
+import { formatVietnamDate, formatVietnamPeriod } from '../utils/dateHelpers';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -169,7 +170,7 @@ const archivedClassTagStyle = {
   verticalAlign: 'middle'
 };
 
-const dateText = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
+const dateText = (value) => formatVietnamDate(value, '—');
 const schoolToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 const emptyAdjustment = () => ({
   type: 'discount',
@@ -2506,7 +2507,7 @@ export default function FinanceManagement() {
                   required
                 />
                 <small>
-                  Kỳ thu: <strong>{formatPeriodLabel(form.period)} ({form.period})</strong>
+                  Kỳ thu: <strong>{formatPeriodLabel(form.period)} ({formatVietnamPeriod(form.period)})</strong>
                 </small>
               </label>
 

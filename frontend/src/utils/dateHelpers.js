@@ -6,7 +6,8 @@ export const {
   formatVietnamDate,
   formatVietnamClock,
   formatVietnamDateTime,
-  formatVietnamShortDateTime
+  formatVietnamShortDateTime,
+  formatVietnamPeriod
 } = timeFormatter;
 
 const VN_YMD_FORMATTER = new Intl.DateTimeFormat('en-CA', {

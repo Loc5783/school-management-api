@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
+import { formatVietnamDate, formatVietnamPeriod } from '../utils/dateHelpers';
 import { deleteFeeSchedule, getFeeSchedules, saveFeeSchedule } from '../api/finance';
 import CurrencyInput from './ui/CurrencyInput';
 import DatePickerInput from './ui/DatePickerInput';
@@ -117,7 +118,7 @@ export default function FeeSchedulePanel({
     const prevPeriod = priorPeriodOf(period);
     if (!prevPeriod || copyingPrev || saving || Boolean(deletingId)) return;
     const confirmed = await confirmAction(
-      `Xác nhận sao chép biểu phí mẫu từ kỳ trước (${prevPeriod}) sang kỳ ${period}?`
+      `Xác nhận sao chép biểu phí mẫu từ kỳ trước (${formatVietnamPeriod(prevPeriod)}) sang kỳ ${formatVietnamPeriod(period)}?`
     );
     if (!confirmed) return;
     setCopyingPrev(true);
@@ -126,7 +127,7 @@ export default function FeeSchedulePanel({
       const prevRes = await getFeeSchedules(prevPeriod);
       const prevList = prevRes.data?.data || [];
       if (!prevList.length) {
-        onError(`Không tìm thấy biểu phí mẫu nào ở kỳ trước (${prevPeriod}) để sao chép.`);
+        onError(`Không tìm thấy biểu phí mẫu nào ở kỳ trước (${formatVietnamPeriod(prevPeriod)}) để sao chép.`);
         return;
       }
       const nextDueDate = defaultDueDateForPeriod(period);
@@ -145,7 +146,7 @@ export default function FeeSchedulePanel({
         });
       }
       await load();
-      onNotice(`Đã sao chép ${prevList.length} biểu phí mẫu từ kỳ ${prevPeriod} sang kỳ ${period}.`);
+      onNotice(`Đã sao chép ${prevList.length} biểu phí mẫu từ kỳ ${formatVietnamPeriod(prevPeriod)} sang kỳ ${formatVietnamPeriod(period)}.`);
     } catch (err) {
       onError(err.response?.data?.message || 'Không thể sao chép biểu phí kỳ trước.');
     } finally {
@@ -156,7 +157,7 @@ export default function FeeSchedulePanel({
   const remove = async (item) => {
     if (deletingId || saving || copyingPrev) return;
     const { label } = resolveScheduleClassInfo(item);
-    if (!(await confirmAction(`Xóa mức thu mẫu của "${label}" kỳ ${item.period}?`))) return;
+    if (!(await confirmAction(`Xóa mức thu mẫu của "${label}" kỳ ${formatVietnamPeriod(item.period)}?`))) return;
     setDeletingId(String(item._id));
     onError('');
     try {
@@ -184,7 +185,7 @@ export default function FeeSchedulePanel({
       <div className="card-heading fee-schedule-card-heading">
         <div>
           <p className="card-kicker">BƯỚC CHUẨN BỊ BIỂU PHÍ CHUẨN</p>
-          <h2>Biểu phí mẫu kỳ {period}</h2>
+          <h2>Biểu phí mẫu kỳ {formatVietnamPeriod(period)}</h2>
           <p className="fee-schedule-subtitle">
             Thiết lập mức thu chuẩn cho toàn trường hoặc riêng từng khối/lớp (Nhà trẻ, Mẫu giáo) trước khi phát hành kỳ thu tiền.
           </p>
@@ -196,7 +197,7 @@ export default function FeeSchedulePanel({
             onClick={handleCopyPreviousMonth}
             disabled={copyingPrev || saving || Boolean(deletingId)}
           >
-            {copyingPrev ? 'Đang sao chép...' : `Sao chép từ kỳ ${priorPeriodOf(period)}`}
+            {copyingPrev ? 'Đang sao chép...' : `Sao chép từ kỳ ${formatVietnamPeriod(priorPeriodOf(period))}`}
           </button>
           {onOpenImport && (
             <button type="button" className="button button-secondary" onClick={onOpenImport}>
@@ -268,7 +269,7 @@ export default function FeeSchedulePanel({
 
       <div className="fee-schedule-list-section">
         <div className="fee-schedule-list-head">
-          <strong>Danh sách biểu phí mẫu đã lưu kỳ {period}</strong>
+          <strong>Danh sách biểu phí mẫu đã lưu kỳ {formatVietnamPeriod(period)}</strong>
           <span className="fee-schedule-count-pill">{items.length} biểu phí</span>
         </div>
 
@@ -311,7 +312,7 @@ export default function FeeSchedulePanel({
                       <td>
                         <strong style={{ color: '#15803D' }}>{money(item.totalAmount)}</strong>
                       </td>
-                      <td>{item.dueDate ? new Date(item.dueDate).toLocaleDateString('vi-VN') : '—'}</td>
+                      <td>{formatVietnamDate(item.dueDate, '—')}</td>
                       <td>
                         <div className="classroom-actions">
                           <button
@@ -340,7 +341,7 @@ export default function FeeSchedulePanel({
               ) : (
                 <tr>
                   <td colSpan="7" className="fee-schedule-empty-cell">
-                    Chưa có biểu phí mẫu cho kỳ {period}. Bạn có thể bấm &ldquo;Sao chép từ kỳ {priorPeriodOf(period)}&rdquo; hoặc lưu mẫu mới ở trên.
+                    Chưa có biểu phí mẫu cho kỳ {formatVietnamPeriod(period)}. Bạn có thể bấm &ldquo;Sao chép từ kỳ {formatVietnamPeriod(priorPeriodOf(period))}&rdquo; hoặc lưu mẫu mới ở trên.
                   </td>
                 </tr>
               )}

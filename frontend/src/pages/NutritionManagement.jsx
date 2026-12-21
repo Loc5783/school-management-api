@@ -16,6 +16,7 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
 import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import {
@@ -4033,7 +4034,7 @@ export default function NutritionManagement() {
                                 </td>
                                 <td>
                                   {item.nearestExpiryDate
-                                    ? new Date(item.nearestExpiryDate).toLocaleDateString('vi-VN')
+                                    ? formatVietnamDate(item.nearestExpiryDate)
                                     : '—'}
                                   {item.expiredLotsCount > 0 && (
                                     <span className="finance-subtext" style={{ color: '#b91c1c', fontWeight: 800 }}>
@@ -4159,7 +4160,7 @@ export default function NutritionManagement() {
                                 <td>
                                   <code>{inv.batchNumber}</code>
                                   <span className="finance-subtext">
-                                    Nhập: {new Date(inv.importedAt || inv.createdAt).toLocaleDateString('vi-VN')}
+                                    Nhập: {formatVietnamDate(inv.importedAt || inv.createdAt)}
                                   </span>
                                 </td>
                                 <td>
@@ -4175,7 +4176,7 @@ export default function NutritionManagement() {
                                   <span className="finance-subtext">{inv.recommendedTemp || fallbackPolicy.temp}</span>
                                 </td>
                                 <td>
-                                  <strong>{new Date(disposeDeadline).toLocaleDateString('vi-VN')}</strong>
+                                  <strong>{formatVietnamDate(disposeDeadline)}</strong>
                                   <div
                                     style={{
                                       display: 'inline-block',
@@ -4829,8 +4830,8 @@ export default function NutritionManagement() {
                         </span>
                         <strong>{menu.className || 'Lớp học'}</strong>
                         <small>
-                          {new Date(menu.startDate).toLocaleDateString('vi-VN')} –{' '}
-                          {new Date(menu.endDate).toLocaleDateString('vi-VN')}
+                          {formatVietnamDate(menu.startDate)} –{' '}
+                          {formatVietnamDate(menu.endDate)}
                         </small>
                         <em>{MENU_STATUS_META[menu.status]?.short || menu.status}</em>
                       </button>
@@ -4853,8 +4854,8 @@ export default function NutritionManagement() {
                             <span>CHI TIẾT THỰC ĐƠN LƯU TRỮ</span>
                             <h3>
                               {selectedArchivedMenu.className} · Tuần {selectedArchivedMenu.weekNumber} (
-                              {new Date(selectedArchivedMenu.startDate).toLocaleDateString('vi-VN')} –{' '}
-                              {new Date(selectedArchivedMenu.endDate).toLocaleDateString('vi-VN')})
+                              {formatVietnamDate(selectedArchivedMenu.startDate)} –{' '}
+                              {formatVietnamDate(selectedArchivedMenu.endDate)})
                             </h3>
                           </div>
                           {canManageMenuContent && (

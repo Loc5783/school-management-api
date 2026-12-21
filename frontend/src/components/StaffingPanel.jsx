@@ -8,6 +8,7 @@ import {
 
 import { getStoredUser } from '../utils/storage';
 import { addDaysYmd, getVietnamMondayYmd } from '../utils/dateHelpers';
+import DatePickerInput from './ui/DatePickerInput';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const shortWeekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -242,7 +243,7 @@ function StaffingManagementInner({ employees, initialDate }) {
               Tuần bắt đầu từ
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button type="button" className="button button-secondary" style={{ padding: '0 8px' }} onClick={() => shiftWeek(-7)}>◀</button>
-                <input type="date" value={startDate} onChange={(e) => setStartDate(getMondayOfWeek(e.target.value))} style={{ flex: 1 }} />
+                <DatePickerInput value={startDate} onChange={(e) => setStartDate(getMondayOfWeek(e.target.value))} style={{ flex: 1 }} />
                 <button type="button" className="button button-secondary" style={{ padding: '0 8px' }} onClick={() => shiftWeek(7)}>▶</button>
               </div>
             </label>
@@ -251,7 +252,7 @@ function StaffingManagementInner({ employees, initialDate }) {
           {viewMode === 'day' && (
             <label style={{ display: 'grid', gap: '5px', fontSize: '12px', fontWeight: 700, color: '#4a5b78' }}>
               Ngày theo dõi
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <DatePickerInput value={date} onChange={(e) => setDate(e.target.value)} />
             </label>
           )}
 

@@ -5,6 +5,7 @@ import AppShell from "../components/AppShell";
 import PageBackBar from "../components/PageBackBar";
 import { ForbiddenPage, NotFoundPage } from "../components/routing/RouteStatusPages";
 import Icon from "../components/Icon";
+import DatePickerInput from "../components/ui/DatePickerInput";
 import StudentExcelImportModal from "../components/StudentExcelImportModal";
 import ParentalConsentFields from "../components/students/ParentalConsentFields";
 import EnrollmentStandardWarnings from "../components/students/EnrollmentStandardWarnings";
@@ -709,10 +710,9 @@ export default function StudentForm() {
             </label>
             <label>
               Ngày sinh *
-              <input
+              <DatePickerInput
                 required
                 disabled={editing && !manager}
-                type="date"
                 value={form.birthDate}
                 onChange={(e) => set("birthDate", e.target.value)}
               />
@@ -762,8 +762,7 @@ export default function StudentForm() {
               <>
                 <label>
                   Ngày nhập học
-                  <input
-                    type="date"
+                  <DatePickerInput
                     value={form.admissionDate}
                     onChange={(e) => set("admissionDate", e.target.value)}
                   />

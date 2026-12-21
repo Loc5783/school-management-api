@@ -3,6 +3,8 @@ import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
+import { formatVietnamDate, formatVietnamPeriod } from '../utils/dateHelpers';
 import { getExpenseOrders, getPurchaseExpenses, recordPurchaseExpense, exportPurchaseExpenses } from '../api/finance';
 import './AccountingExpenses.css';
 import { generateClientId, getStoredUser } from '../utils/storage';
@@ -92,7 +94,7 @@ export default function AccountingExpenses() {
         <div>
           <p className="card-kicker">CHI MUA SẮM ĐÃ GHI NHẬN</p>
           <h2>{money(summary.total)}</h2>
-          <span>{summary.count} khoản chi · kỳ {period}. Chưa bao gồm lương và khoản chi ngoài đơn mua sắm.</span>
+          <span>{summary.count} khoản chi · kỳ {formatVietnamPeriod(period)}. Chưa bao gồm lương và khoản chi ngoài đơn mua sắm.</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <select
@@ -137,14 +139,14 @@ export default function AccountingExpenses() {
         <label className="form-wide">Đơn mua sắm đã giao<select required value={form.orderId} onChange={(event) => changeField('orderId', event.target.value)}><option value="">Chọn đơn chưa thanh toán đủ</option>{orders.map((order) => <option key={order._id} value={order._id}>{order.orderCode} · {order.supplierName} · còn {money(order.totalAmount - (order.paidAmount || 0))}</option>)}</select></label>
         {selected && <div className="form-wide accounting-order-balance">Tổng đơn {money(selected.totalAmount)} · Đã chi {money(selected.paidAmount)} · Còn lại <strong>{money(remaining)}</strong></div>}
         <label>Số tiền chi (VNĐ)<CurrencyInput min={1} max={remaining || undefined} required value={form.amount} onChange={(event) => changeField('amount', event.target.value)} /></label>
-        <label>Ngày chi<input type="date" max={schoolToday()} required value={form.paidAt} onChange={(event) => changeField('paidAt', event.target.value)} /></label>
+        <label>Ngày chi<DatePickerInput max={schoolToday()} required value={form.paidAt} onChange={(event) => changeField('paidAt', event.target.value)} /></label>
         <label>Hình thức<select value={form.method} onChange={(event) => changeField('method', event.target.value)}><option value="bank_transfer">Chuyển khoản</option><option value="cash">Tiền mặt</option></select></label>
         <label>Số chứng từ<input required maxLength="120" value={form.documentNumber} onChange={(event) => changeField('documentNumber', event.target.value)} placeholder="Ví dụ: PC-2026-001" /></label>
         {form.method === 'bank_transfer' && <label className="form-wide">Mã giao dịch ngân hàng<input required maxLength="120" value={form.transactionRef} onChange={(event) => changeField('transactionRef', event.target.value)} placeholder="Mã trên sao kê" /></label>}
         <label className="form-wide">Ghi chú<input maxLength="500" value={form.note} onChange={(event) => changeField('note', event.target.value)} placeholder="Nội dung thanh toán" /></label>
         <div className="form-actions form-wide"><button className="button button-primary" disabled={saving || !selected}>{saving ? 'Đang ghi nhận...' : 'Ghi nhận đã chi'}</button></div>
       </form></section>}
-      <section className="content-card student-list-card"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ CHI</p><h2>Chứng từ trong kỳ {period}</h2></div><div className="classroom-actions"><button type="button" className="button button-secondary" onClick={handleExport} disabled={exporting}><Icon name="download" size={16} />{exporting ? 'Đang xuất...' : 'Xuất Excel'}</button><button type="button" className="button button-secondary" onClick={load} disabled={loading}><Icon name="refresh" size={16} />Làm mới</button></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày chi</th><th>Đơn / nhà cung cấp</th><th>Số tiền</th><th>Hình thức / mã giao dịch</th><th>Chứng từ</th><th>Người ghi</th></tr></thead><tbody>{expenses.map((item) => <tr key={item._id}><td>{new Date(item.paidAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>{item.orderCode}<small>{item.supplierName}</small></td><td><strong>{money(item.amount)}</strong></td><td>{item.method === 'cash' ? 'Tiền mặt' : `Chuyển khoản · ${item.transactionRef}`}</td><td>{item.documentNumber}</td><td>{item.recordedByName}</td></tr>)}{!expenses.length && <tr><td colSpan="6" className="history-empty">{loading ? 'Đang tải...' : 'Chưa có khoản chi trong kỳ.'}</td></tr>}</tbody></table></div>{summary.count > 0 && <div className="table-pagination"><span>Trang {page}/{totalPages} · {summary.count} chứng từ</span><div><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Trước</button><button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Sau ›</button></div></div>}</section>
+      <section className="content-card student-list-card"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ CHI</p><h2>Chứng từ trong kỳ {formatVietnamPeriod(period)}</h2></div><div className="classroom-actions"><button type="button" className="button button-secondary" onClick={handleExport} disabled={exporting}><Icon name="download" size={16} />{exporting ? 'Đang xuất...' : 'Xuất Excel'}</button><button type="button" className="button button-secondary" onClick={load} disabled={loading}><Icon name="refresh" size={16} />Làm mới</button></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày chi</th><th>Đơn / nhà cung cấp</th><th>Số tiền</th><th>Hình thức / mã giao dịch</th><th>Chứng từ</th><th>Người ghi</th></tr></thead><tbody>{expenses.map((item) => <tr key={item._id}><td>{formatVietnamDate(item.paidAt)}</td><td>{item.orderCode}<small>{item.supplierName}</small></td><td><strong>{money(item.amount)}</strong></td><td>{item.method === 'cash' ? 'Tiền mặt' : `Chuyển khoản · ${item.transactionRef}`}</td><td>{item.documentNumber}</td><td>{item.recordedByName}</td></tr>)}{!expenses.length && <tr><td colSpan="6" className="history-empty">{loading ? 'Đang tải...' : 'Chưa có khoản chi trong kỳ.'}</td></tr>}</tbody></table></div>{summary.count > 0 && <div className="table-pagination"><span>Trang {page}/{totalPages} · {summary.count} chứng từ</span><div><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Trước</button><button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Sau ›</button></div></div>}</section>
     </div>
   </AppShell>;
 }

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import api from '../api/axiosConfig';
 import { getStudent, transferStudentClassroom } from '../api/students';
-import { getVietnamToday } from '../utils/dateHelpers';
+import { formatVietnamDate, getVietnamToday } from '../utils/dateHelpers';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import { generateClientId } from '../utils/storage';
 
 const isIndeterminateError = (err) => {
@@ -494,13 +495,11 @@ export default function StudentTransferPanel() {
                     <span style={{ display: 'block', fontWeight: 700, fontSize: '13px', marginBottom: '4px' }}>
                       Ngày hiệu lực (giờ Việt Nam) <span style={{ color: '#ef4444' }}>*</span>
                     </span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       required
                       disabled={saving || refreshing || !!indeterminateOp}
                       value={effectiveDate}
                       onChange={(e) => handleFieldChange('effectiveDate', e.target.value)}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#F4ECD6' : '#FFFDF8' }}
                     />
                   </label>
 
@@ -557,7 +556,7 @@ export default function StudentTransferPanel() {
                         <tr key={h._id}>
                           <td><b>{h.fromClassName}</b></td>
                           <td><b style={{ color: '#1B6B32' }}>{h.toClassName}</b></td>
-                          <td>{new Date(h.effectiveDate).toLocaleDateString('vi-VN')}</td>
+                          <td>{formatVietnamDate(h.effectiveDate, '—')}</td>
                           <td>{h.reason}</td>
                           <td><small>{h.transferredByName}</small></td>
                         </tr>

@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
+import { formatVietnamDate } from '../utils/dateHelpers';
 
-const dateText = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
+const dateText = (value) => formatVietnamDate(value, '—');
 
 export default function ParentCare() {
   const [children, setChildren] = useState([]); const [selectedId, setSelectedId] = useState('');

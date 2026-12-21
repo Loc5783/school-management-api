@@ -17,6 +17,7 @@ import {
   updateKitchenStaff
 } from '../api/nutrition';
 import { confirmAction } from '../utils/confirmDialog';
+import { formatVietnamDate } from '../utils/dateHelpers';
 
 const POSITION_OPTIONS = [
   { value: 'head_chef', label: 'Bếp trưởng' },
@@ -412,12 +413,7 @@ const toDateInput = (val) => {
   return d.toISOString().slice(0, 10);
 };
 
-const formatDateVN = (val) => {
-  if (!val) return 'Chưa cập nhật';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return 'Chưa cập nhật';
-  return d.toLocaleDateString('vi-VN');
-};
+const formatDateVN = (val) => formatVietnamDate(val, 'Chưa cập nhật');
 
 const getExpiryBadge = (expiryDate) => {
   if (!expiryDate) return { text: 'Chưa khai báo', tone: 'muted' };

@@ -99,11 +99,33 @@ function formatVietnamShortDateTime(value, fallback = '—') {
   return `${p.hour}:${p.minute} ${p.day}/${p.month}`;
 }
 
+/**
+ * [P3-9] Chuẩn hóa hiển thị Kỳ tháng/năm dạng `MM/YYYY` (từ `12-2026` hoặc `2026-12` sang `12/2026`).
+ * Giữ nguyên tham số API nội bộ `MM-YYYY`, chỉ đồng bộ ký tự phân cách `/` trên giao diện tiếng Việt.
+ * @param {string|null|undefined} periodStr
+ * @param {string} [fallback='—']
+ * @returns {string}
+ */
+function formatVietnamPeriod(periodStr, fallback = '—') {
+  if (periodStr === null || periodStr === undefined || periodStr === '') return fallback;
+  const clean = String(periodStr).trim();
+  const mmYyyy = clean.match(/^(0?[1-9]|1[0-2])[-/](\d{4})$/);
+  if (mmYyyy) {
+    return `${String(mmYyyy[1]).padStart(2, '0')}/${mmYyyy[2]}`;
+  }
+  const yyyyMm = clean.match(/^(\d{4})[-/](0?[1-9]|1[0-2])$/);
+  if (yyyyMm) {
+    return `${String(yyyyMm[2]).padStart(2, '0')}/${yyyyMm[1]}`;
+  }
+  return clean;
+}
+
 module.exports = {
   VIETNAM_TIMEZONE,
   extractVietnamDateParts,
   formatVietnamDate,
   formatVietnamClock,
   formatVietnamDateTime,
-  formatVietnamShortDateTime
+  formatVietnamShortDateTime,
+  formatVietnamPeriod
 };

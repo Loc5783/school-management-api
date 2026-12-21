@@ -10,6 +10,22 @@
   min-width: 155px;
 }
 
+.kx-vi-picker-wrap.is-compact-inline {
+  width: auto;
+  min-width: 132px;
+}
+
+.kx-vi-picker-wrap.is-compact-inline .kx-vi-picker-trigger {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
 .kx-vi-picker-trigger {
   width: 100%;
   min-height: 43px;

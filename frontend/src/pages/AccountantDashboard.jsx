@@ -14,6 +14,7 @@ import {
 } from '../api/finance';
 import { getPayroll } from '../api/hr';
 import { confirmAction } from '../utils/confirmDialog';
+import { formatVietnamDate, formatVietnamPeriod } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import './AccountantDashboard.css';
@@ -205,7 +206,7 @@ export default function AccountantDashboard() {
         </div>
       </section>
 
-      {state.loading && <section className="content-card accounting-loading">Đang tổng hợp số liệu kỳ {period}...</section>}
+      {state.loading && <section className="content-card accounting-loading">Đang tổng hợp số liệu kỳ {formatVietnamPeriod(period)}...</section>}
       {!state.loading && <>
         <section
           className={`content-card accounting-period-card ${isPeriodClosed ? 'is-closed' : 'is-open'}`}
@@ -291,28 +292,28 @@ export default function AccountantDashboard() {
 
         <div className="accounting-metrics">
           <article className="content-card"><small>PHẢI THU HỌC PHÍ</small><strong>{state.finance ? money(state.finance.totalAmount) : '—'}</strong><span>{state.finance?.totalInvoices ?? '—'} phiếu học phí</span><Link to={`/finance?tab=report&period=${period}`}>Xem báo cáo →</Link></article>
-          <article className="content-card"><small>ĐÃ GHI NHẬN THU</small><strong>{state.finance ? money(state.finance.totalPaid) : '—'}</strong><span>Đã thu trong kỳ {period}</span><Link to={`/finance?tab=invoices&period=${period}`}>Xem phiếu học phí →</Link></article>
-          <article className="content-card"><small>CÒN PHẢI THU</small><strong>{state.finance ? money(state.finance.totalRemaining) : '—'}</strong><span>Công nợ học phí kỳ {period}</span><Link to={`/finance?tab=debts&period=${period}`}>Xem công nợ →</Link></article>
+          <article className="content-card"><small>ĐÃ GHI NHẬN THU</small><strong>{state.finance ? money(state.finance.totalPaid) : '—'}</strong><span>Đã thu trong kỳ {formatVietnamPeriod(period)}</span><Link to={`/finance?tab=invoices&period=${period}`}>Xem phiếu học phí →</Link></article>
+          <article className="content-card"><small>CÒN PHẢI THU</small><strong>{state.finance ? money(state.finance.totalRemaining) : '—'}</strong><span>Công nợ học phí kỳ {formatVietnamPeriod(period)}</span><Link to={`/finance?tab=debts&period=${period}`}>Xem công nợ →</Link></article>
           <article className="content-card accounting-metric-warning"><small>NỢ QUÁ HẠN</small><strong>{state.debts ? money(state.debts.summary?.overdueDebt) : '—'}</strong><span>{state.debts?.summary?.invoices ?? '—'} phiếu còn nợ</span><Link to={`/finance?tab=debts&period=${period}`}>Xem danh sách →</Link></article>
         </div>
         <div className="accounting-quick-links">
-          <Link className="button button-primary" to={`/finance?tab=create&period=${period}`}>＋ Tạo kỳ thu tiền {period}</Link>
+          <Link className="button button-primary" to={`/finance?tab=create&period=${period}`}>＋ Tạo kỳ thu tiền {formatVietnamPeriod(period)}</Link>
           <Link className="button button-secondary" to="/accounting/cashbook">Mở sổ đối soát thu – chi →</Link>
           <Link className="button button-secondary" to="/accounting/report">Xem báo cáo kế toán →</Link>
         </div>
         {(state.errors.finance || state.errors.debts) && <p className="accounting-error" role="alert">{state.errors.finance && `Báo cáo thu: ${state.errors.finance}. `}{state.errors.debts && `Công nợ: ${state.errors.debts}.`}</p>}
         <section className="content-card accounting-section">
-          <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to={`/finance?period=${period}`}>Mở sổ học phí kỳ {period}</Link></div>
+          <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to={`/finance?period=${period}`}>Mở sổ học phí kỳ {formatVietnamPeriod(period)}</Link></div>
           {state.finance?.byClass?.length ? <div className="accounting-table-wrap"><table><thead><tr><th>Lớp</th><th>Phiếu học phí</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th></tr></thead><tbody>{state.finance.byClass.map((item) => <tr key={item._id}><td>{item.className}</td><td>{item.totalStudents}</td><td>{money(item.totalAmount)}</td><td>{money(item.paidAmount)}</td><td>{money(item.totalAmount - item.paidAmount)}</td></tr>)}</tbody></table></div> : <p className="accounting-empty">{state.errors.finance ? 'Chưa tải được báo cáo thu.' : 'Chưa có phiếu học phí trong kỳ này.'}</p>}
         </section>
         {hasProcurement && (
           <section className="content-card accounting-section">
             <div className="accounting-section-heading"><div><p className="card-kicker">ĐỀ XUẤT & ĐẶT HÀNG</p><h2>Khoản dự kiến cần theo dõi</h2></div><Link className="button button-secondary" to="/accounting/expenses">Mở sổ chi mua sắm</Link></div>
-            {state.errors.procurement ? <p className="accounting-error" role="alert">{state.errors.procurement}</p> : <><div className="accounting-procurement-summary"><div><small>Đề xuất đang chờ duyệt</small><strong>{state.procurement?.requests?.length || 0}</strong><span>Ước tính {money(state.procurement?.pendingEstimate)}</span></div><div><small>Đơn đã đặt, chờ giao</small><strong>{state.procurement?.orders?.length || 0}</strong><span>Giá trị đặt {money(state.procurement?.orderedCommitment)}</span></div></div><div className="accounting-table-wrap"><table><thead><tr><th>Nguồn</th><th>Người đề xuất / Nhà cung cấp</th><th>Trạng thái</th><th>Giá trị dự kiến</th></tr></thead><tbody>{state.procurement?.requests?.map((item) => <tr key={item._id}><td>Đề xuất · {new Date(item.createdAt).toLocaleDateString('vi-VN')}</td><td>{item.requesterName}</td><td>{item.status === 'approved_l1' ? 'Đã duyệt bước 1' : 'Chờ duyệt'}</td><td>{money(item.totalEstimatedCost)}</td></tr>)}{state.procurement?.orders?.map((item) => <tr key={item._id}><td>Đơn {item.orderCode}</td><td>{item.supplierName}</td><td>Đã đặt, chờ giao</td><td>{money(item.totalAmount)}</td></tr>)}{!state.procurement?.requests?.length && !state.procurement?.orders?.length && <tr><td colSpan="4">Không có đề xuất chờ duyệt hoặc đơn chờ giao trong kỳ.</td></tr>}</tbody></table></div></>}
+            {state.errors.procurement ? <p className="accounting-error" role="alert">{state.errors.procurement}</p> : <><div className="accounting-procurement-summary"><div><small>Đề xuất đang chờ duyệt</small><strong>{state.procurement?.requests?.length || 0}</strong><span>Ước tính {money(state.procurement?.pendingEstimate)}</span></div><div><small>Đơn đã đặt, chờ giao</small><strong>{state.procurement?.orders?.length || 0}</strong><span>Giá trị đặt {money(state.procurement?.orderedCommitment)}</span></div></div><div className="accounting-table-wrap"><table><thead><tr><th>Nguồn</th><th>Người đề xuất / Nhà cung cấp</th><th>Trạng thái</th><th>Giá trị dự kiến</th></tr></thead><tbody>{state.procurement?.requests?.map((item) => <tr key={item._id}><td>Đề xuất · {formatVietnamDate(item.createdAt)}</td><td>{item.requesterName}</td><td>{item.status === 'approved_l1' ? 'Đã duyệt bước 1' : 'Chờ duyệt'}</td><td>{money(item.totalEstimatedCost)}</td></tr>)}{state.procurement?.orders?.map((item) => <tr key={item._id}><td>Đơn {item.orderCode}</td><td>{item.supplierName}</td><td>Đã đặt, chờ giao</td><td>{money(item.totalAmount)}</td></tr>)}{!state.procurement?.requests?.length && !state.procurement?.orders?.length && <tr><td colSpan="4">Không có đề xuất chờ duyệt hoặc đơn chờ giao trong kỳ.</td></tr>}</tbody></table></div></>}
           </section>
         )}
         <section className="content-card accounting-section">
-          <div className="accounting-section-heading"><div><p className="card-kicker">THỰC CHI</p><h2>Chi mua sắm đã ghi nhận kỳ {period}</h2></div><Link className="button button-secondary" to="/accounting/expenses">Xem chứng từ</Link></div>
+          <div className="accounting-section-heading"><div><p className="card-kicker">THỰC CHI</p><h2>Chi mua sắm đã ghi nhận kỳ {formatVietnamPeriod(period)}</h2></div><Link className="button button-secondary" to="/accounting/expenses">Xem chứng từ</Link></div>
           {state.errors.expenses ? <p className="accounting-error" role="alert">Sổ chi: {state.errors.expenses}</p> : <div className="accounting-expense-total"><strong>{money(state.expenses?.total)}</strong><span>{state.expenses?.count || 0} chứng từ đã ghi nhận</span></div>}
         </section>
         <section className="content-card accounting-section">

@@ -4,7 +4,9 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import StudentPagination from '../components/StudentPagination';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import AdHocPickerFields from '../components/pickup/AdHocPickerFields';
 import {
   EMPTY_ADHOC_PICKER_DRAFT,
@@ -38,7 +40,7 @@ const today = () =>
     day: '2-digit'
   }).format(new Date());
 
-const dateText = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('vi-VN') : '—');
+const dateText = (value) => formatVietnamDate(value, '—');
 const statusText = { scheduled: 'Chờ bàn giao', confirmed: 'Đã bàn giao', cancelled: 'Đã hủy' };
 const attendanceBadgeText = {
   present: 'Có mặt',
@@ -723,8 +725,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
         <section className="pickup-toolbar content-card">
           <label>
             Ngày đón
-            <input
-              type="date"
+            <DatePickerInput
               value={pickupDate}
               onChange={(event) => {
                 setPickupDate(event.target.value);

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { getHrAudit, getHrAuditEntry, getHrAuditOptions } from '../api/hr';
 import Icon from './Icon';
 import ActorAutocompleteFilter from './audit/ActorAutocompleteFilter';
+import DatePickerInput from './ui/DatePickerInput';
 import { getVietnamToday } from '../utils/dateHelpers';
 import {
   OPERATION_META,
@@ -995,18 +996,18 @@ export default function HrAuditJournalPanel() {
         <div className="audit-filter-row-dates">
           <label className="audit-field">
             Từ ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={draft.fromDate}
+              max={draft.toDate || undefined}
               onChange={(e) => setDraft({ ...draft, fromDate: e.target.value })}
             />
           </label>
 
           <label className="audit-field">
             Đến ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={draft.toDate}
+              min={draft.fromDate || undefined}
               onChange={(e) => setDraft({ ...draft, toDate: e.target.value })}
             />
           </label>

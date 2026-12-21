@@ -4,6 +4,8 @@ import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   createOperatingExpenseRequest,
   getOperatingExpenseRequests,
@@ -553,9 +555,8 @@ export default function OperatingExpenses() {
                 <>
                   <label>
                     Ngày thực chi *
-                    <input
+                    <DatePickerInput
                       required
-                      type="date"
                       max={todaySchool()}
                       value={requestForm.paidAt}
                       onChange={(event) => changeRequest('paidAt', event.target.value)}
@@ -699,7 +700,7 @@ export default function OperatingExpenses() {
                       </span>
                       <span>
                         Người trình: <strong>{request.requestedByName}</strong> (
-                        {new Date(request.createdAt).toLocaleDateString('vi-VN')})
+                        {formatVietnamDate(request.createdAt)})
                       </span>
                     </div>
 
@@ -827,9 +828,8 @@ export default function OperatingExpenses() {
             <form className="student-form-grid" onSubmit={submitPayment}>
               <label>
                 Ngày thực chi *
-                <input
+                <DatePickerInput
                   required
-                  type="date"
                   max={todaySchool()}
                   value={paymentForm.paidAt}
                   onChange={(event) => changePayment('paidAt', event.target.value)}
@@ -919,7 +919,7 @@ export default function OperatingExpenses() {
                   <tr key={item._id}>
                     <td>
                       <strong>
-                        {new Date(item.paidAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                        {formatVietnamDate(item.paidAt)}
                       </strong>
                     </td>
                     <td>

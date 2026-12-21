@@ -23,7 +23,10 @@ const QUICK_LEAVE_REASONS = [
   'Gia đình có việc bận đột xuất, xin phép nghỉ và bàn giao sổ lớp đầy đủ.'
 ];
 
-const formatDateVN = (date) => (date ? new Date(date).toLocaleDateString('vi-VN') : '—');
+import DatePickerInput from './ui/DatePickerInput';
+import { formatVietnamDate } from '../utils/dateHelpers';
+
+const formatDateVN = (date) => formatVietnamDate(date, '—');
 
 export default function MyLeaveRequests() {
   const [data, setData] = useState({ employee: null, requests: [] });
@@ -133,8 +136,7 @@ export default function MyLeaveRequests() {
 
               <label>
                 Nghỉ từ ngày *
-                <input
-                  type="date"
+                <DatePickerInput
                   value={form.startDate}
                   onChange={(event) =>
                     setForm((curr) => ({
@@ -149,8 +151,7 @@ export default function MyLeaveRequests() {
 
               <label>
                 Đến hết ngày *
-                <input
-                  type="date"
+                <DatePickerInput
                   min={form.startDate}
                   value={form.endDate}
                   onChange={(event) => setForm({ ...form, endDate: event.target.value })}

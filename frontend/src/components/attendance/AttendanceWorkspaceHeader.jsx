@@ -6,6 +6,7 @@
  */
 import { Link } from 'react-router-dom';
 import Icon from '../Icon';
+import DatePickerInput from '../ui/DatePickerInput';
 
 /**
  * Hiển thị thanh tab Điểm danh và thanh công cụ chọn ngày, chuyển lớp, tìm kiếm, đổi chế độ xem.
@@ -98,11 +99,11 @@ export default function AttendanceWorkspaceHeader({
             >
               ‹
             </button>
-            <input
-              type="date"
-              className="akb-date-input"
+            <DatePickerInput
+              className="akb-date-input is-compact-inline"
               max={todayStr}
               value={attendDate}
+              aria-label="Chọn ngày điểm danh"
               onChange={(event) => onDateChange(event.target.value)}
             />
             <button

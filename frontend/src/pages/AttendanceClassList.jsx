@@ -5,6 +5,7 @@ import { getDailyClassAttendanceOverview } from '../api/attendance';
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { formatAgeGroupLabel } from '../utils/preschoolOptions';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
@@ -206,19 +207,12 @@ export default function AttendanceClassList() {
               >
                 ‹
               </button>
-              <input
-                type="date"
+              <DatePickerInput
+                className="is-compact-inline"
                 max={todayStr}
                 value={selectedDate}
+                aria-label="Chọn ngày xem điểm danh"
                 onChange={(e) => handleDateChange(e.target.value)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  fontWeight: 700,
-                  fontSize: 13,
-                  color: '#1E293B',
-                  outline: 'none'
-                }}
               />
               <button
                 type="button"

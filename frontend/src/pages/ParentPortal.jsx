@@ -8,6 +8,8 @@ import { cancelLeaveRequest, createLeaveRequest, getLeaveRequests } from "../api
 import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/KindexaBrandAssets";
 import Icon from "../components/Icon";
+import DatePickerInput from "../components/ui/DatePickerInput";
+import { formatVietnamDate } from "../utils/dateHelpers";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
@@ -44,8 +46,7 @@ const leaveText = {
   rejected: "Từ chối",
   cancelled: "Đã hủy",
 };
-const dateText = (value) =>
-  value ? new Date(value).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—";
+const dateText = (value) => formatVietnamDate(value, "—");
 const money = (value) =>
   new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -89,14 +90,9 @@ const DAY_LABELS_VI = {
 const formatMenuDayTitle = (day) => {
   const dayLabel = DAY_LABELS_VI[String(day?.dayOfWeek || "").toLowerCase()] || day?.dayOfWeek || "";
   if (!day?.date) return dayLabel || "Ngày học";
-  const parsed = new Date(day.date);
-  if (Number.isNaN(parsed.getTime())) return dayLabel || "Ngày học";
-  const shortDate = parsed.toLocaleDateString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-  });
-  return dayLabel ? `${dayLabel} · ${shortDate}` : shortDate;
+  const formattedDate = formatVietnamDate(day.date, "");
+  if (!formattedDate) return dayLabel || "Ngày học";
+  return dayLabel ? `${dayLabel} · ${formattedDate}` : formattedDate;
 };
 const vnDateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Ho_Chi_Minh",
@@ -916,7 +912,7 @@ export default function ParentPortal() {
             <form className="student-form-grid parent-profile-form" onSubmit={saveProfile}>
               <div className="parent-form-section-title form-wide"><span><Icon name="students" size={17} /></span><div><strong>Thông tin cơ bản</strong><small>Thông tin nhận diện và nơi ở hiện tại của bé</small></div></div>
               <label>Họ và tên<input required maxLength="120" value={profileForm.fullName || ""} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} /></label>
-              <label>Ngày sinh<input required type="date" max={today()} value={profileForm.birthDate || ""} onChange={(e) => setProfileForm({ ...profileForm, birthDate: e.target.value })} /></label>
+              <label>Ngày sinh<DatePickerInput required max={today()} value={profileForm.birthDate || ""} onChange={(e) => setProfileForm({ ...profileForm, birthDate: e.target.value })} /></label>
               <label>Giới tính<select value={profileForm.gender || "male"} onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}><option value="male">Nam</option><option value="female">Nữ</option></select></label>
               <label>Quốc tịch<input maxLength="80" value={profileForm.nationality || ""} onChange={(e) => setProfileForm({ ...profileForm, nationality: e.target.value })} /></label>
               <label>
@@ -1117,7 +1113,7 @@ export default function ParentPortal() {
                 )}
               </div>
             </div>
-            {data.profileChangeRequests.length > 0 && <div className="parent-profile-request-history"><strong>Yêu cầu cập nhật gần đây</strong>{data.profileChangeRequests.slice(0, 3).map((request) => <div key={request._id}><span className={`student-status ${request.status === 'approved' ? 'enrolled' : request.status === 'pending' ? 'temporarily_absent' : 'withdrawn'}`}>{request.status === 'pending' ? 'Chờ duyệt' : request.status === 'approved' ? 'Đã duyệt' : request.status === 'rejected' ? 'Từ chối' : 'Đã hủy'}</span><p>{new Date(request.createdAt).toLocaleDateString('vi-VN')} · {Object.keys(request.changes || {}).length} thông tin thay đổi{request.reviewNote ? ` · ${request.reviewNote}` : ''}</p></div>)}</div>}
+            {data.profileChangeRequests.length > 0 && <div className="parent-profile-request-history"><strong>Yêu cầu cập nhật gần đây</strong>{data.profileChangeRequests.slice(0, 3).map((request) => <div key={request._id}><span className={`student-status ${request.status === 'approved' ? 'enrolled' : request.status === 'pending' ? 'temporarily_absent' : 'withdrawn'}`}>{request.status === 'pending' ? 'Chờ duyệt' : request.status === 'approved' ? 'Đã duyệt' : request.status === 'rejected' ? 'Từ chối' : 'Đã hủy'}</span><p>{dateText(request.createdAt)} · {Object.keys(request.changes || {}).length} thông tin thay đổi{request.reviewNote ? ` · ${request.reviewNote}` : ''}</p></div>)}</div>}
           </section>
           )}
           {activeTab === "announcements" && (
@@ -1387,8 +1383,7 @@ export default function ParentPortal() {
               <form className="student-form-grid" onSubmit={submitLeave}>
                 <label>
                   Từ ngày
-                  <input
-                    type="date"
+                  <DatePickerInput
                     min={today()}
                     value={leaveForm.startDate}
                     onChange={(e) => {
@@ -1405,8 +1400,7 @@ export default function ParentPortal() {
                 </label>
                 <label>
                   Đến ngày
-                  <input
-                    type="date"
+                  <DatePickerInput
                     min={leaveForm.startDate || today()}
                     value={leaveForm.endDate}
                     onChange={(e) => {

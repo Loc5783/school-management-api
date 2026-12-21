@@ -3,15 +3,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
 import StudentPagination from '../components/StudentPagination';
 import api from '../api/axiosConfig';
 import { getAccountingSummary, getClassReport, getDashboardStats, getFinanceReport, getSavedReports, saveReport } from '../api/reports';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const formatMoney = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
-const formatDate = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
+const formatDate = (value) => formatVietnamDate(value, '—');
 // Đồng bộ ngày/tháng mặc định theo múi giờ Việt Nam (tránh lệch ngày trước 07:00 sáng)
 const getVietnamYmd = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -264,7 +266,7 @@ function AttendanceReport({ classrooms, selectedClassId, setSelectedClassId, sel
   const cards = [
     ['Sĩ số lớp', data?.totalStudents || 0, 'blue'], ['Có mặt', data?.present || 0, 'green'], ['Đi muộn', data?.late || 0, 'orange'], ['Vắng / có phép', (data?.absent || 0) + (data?.absentPermission || 0), 'red']
   ];
-  return <div className="report-section"><section className="report-filter-card"><div><label>Lớp học<select value={selectedClassId} onChange={(event) => { setSelectedClassId(event.target.value); setPage(1); }}>{classrooms.length ? classrooms.map((item) => <option key={item._id} value={item._id}>{item.name}</option>) : <option>Chưa có lớp học</option>}</select></label><label>Ngày báo cáo<input type="date" value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setPage(1); }} /></label></div><button type="button" className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>
+  return <div className="report-section"><section className="report-filter-card"><div><label>Lớp học<select value={selectedClassId} onChange={(event) => { setSelectedClassId(event.target.value); setPage(1); }}>{classrooms.length ? classrooms.map((item) => <option key={item._id} value={item._id}>{item.name}</option>) : <option>Chưa có lớp học</option>}</select></label><label>Ngày báo cáo<DatePickerInput value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setPage(1); }} /></label></div><button type="button" className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>
     {data ? <><section className="attendance-report-hero"><div><p className="card-kicker">BÁO CÁO CHUYÊN CẦN</p><h2>{data.className || 'Lớp học'}</h2><p>{formatDate(data.date || selectedDate)} · Tổng hợp sĩ số và tình trạng đến lớp.</p></div><div className="attendance-rate"><div style={{ '--rate': `${rate}%` }}><b>{rate}%</b></div><span>Tỷ lệ có mặt</span></div></section><section className="attendance-summary-grid">{cards.map(([label, value, tone]) => <article key={label} className={tone}><small>{label}</small><strong>{value}</strong></article>)}</section><section className="report-panel"><div className="report-panel-heading"><div><p className="card-kicker">CHI TIẾT THEO HỌC SINH</p><h2>Danh sách điểm danh</h2></div><span>{data.details?.length || 0} học sinh</span></div><div className="report-table-wrap"><table className="report-table"><thead><tr><th>HỌC SINH</th><th>TRẠNG THÁI</th><th>GIỜ ĐẾN</th><th>GHI CHÚ</th></tr></thead><tbody>{data.details?.slice((currentPage - 1) * 10, currentPage * 10).map((item) => { const [label, tone] = attendanceStatus(item.status); return <tr key={item.studentId}><td><span className="report-avatar">{item.studentName?.charAt(0) || 'H'}</span><strong>{item.studentName}</strong></td><td><span className={`report-status ${tone}`}>{label}</span></td><td>{item.checkInTime ? new Date(item.checkInTime).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{item.note || '—'}</td></tr>; })}</tbody></table></div><StudentPagination total={data.details?.length || 0} page={currentPage} onChange={setPage} /></section></> : <section className="report-panel"><ReportEmpty icon="attendance" title="Chọn lớp để xem báo cáo" text="Chọn lớp học và ngày cần xem; hệ thống sẽ tổng hợp dữ liệu chuyên cần." /></section>}
   </div>;
 }

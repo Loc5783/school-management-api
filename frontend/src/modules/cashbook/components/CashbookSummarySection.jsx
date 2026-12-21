@@ -1,4 +1,5 @@
 import Icon from '../../../components/Icon';
+import DatePickerInput from '../../../components/ui/DatePickerInput';
 import { SUMMARY_CARD_DEFINITIONS, formatVnd } from '../utils/cashbookFormatters';
 
 /**
@@ -27,17 +28,17 @@ export default function CashbookSummarySection({
         <div className="cashbook-filters">
           <label>
             Từ ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={filter.from}
+              max={filter.to || undefined}
               onChange={(e) => onFilterChange({ ...filter, from: e.target.value })}
             />
           </label>
           <label>
             Đến ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={filter.to}
+              min={filter.from || undefined}
               onChange={(e) => onFilterChange({ ...filter, to: e.target.value })}
             />
           </label>

@@ -9,6 +9,7 @@ import EnrollmentStandardWarnings from '../components/students/EnrollmentStandar
 import { evaluateStudentEnrollmentWarnings } from '../utils/preschoolEnrollmentStandards';
 import Icon from '../components/Icon';
 import StudentRfidAssignModal from '../components/timekeeping/StudentRfidAssignModal';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
 import {
   changeStudentStatus,
@@ -21,7 +22,7 @@ import {
   addVaccinationRecord,
   deleteVaccinationRecord
 } from '../api/students';
-import { getVietnamToday } from '../utils/dateHelpers';
+import { formatVietnamDate, getVietnamToday } from '../utils/dateHelpers';
 import api from '../api/axiosConfig';
 import { generateClientId, getStoredUser } from '../utils/storage';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
@@ -711,9 +712,9 @@ export default function StudentDetail() {
                   <dt>Nhóm máu</dt><dd>{student.bloodType ? `Nhóm ${student.bloodType}` : 'Chưa xác định'}</dd>
                   <dt>Lớp học</dt><dd><strong>{student.currentClassName || '—'}</strong></dd>
                   <dt>Năm học</dt><dd>{student.schoolYear || '—'}</dd>
-                  <dt>Ngày sinh</dt><dd>{student.birthDate ? new Date(student.birthDate).toLocaleDateString('vi-VN') : '—'}</dd>
+                  <dt>Ngày sinh</dt><dd>{formatVietnamDate(student.birthDate, '—')}</dd>
                   <dt>Giới tính</dt><dd>{student.gender === 'female' ? 'Nữ' : 'Nam'}</dd>
-                  <dt>Ngày nhập học</dt><dd>{student.admissionDate ? new Date(student.admissionDate).toLocaleDateString('vi-VN') : '—'}</dd>
+                  <dt>Ngày nhập học</dt><dd>{formatVietnamDate(student.admissionDate, '—')}</dd>
                   <dt>Địa chỉ</dt><dd>{student.address || '—'}</dd>
                 </dl>
               </article>
@@ -1084,11 +1085,10 @@ export default function StudentDetail() {
                     </label>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Ngày tiêm
-                      <input
-                        type="date"
+                      <DatePickerInput
                         value={vaxForm.vaccinatedDate}
                         onChange={(e) => setVaxForm({ ...vaxForm, vaccinatedDate: e.target.value })}
-                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
+                        style={{ width: '100%', marginTop: '5px' }}
                       />
                     </label>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
@@ -1159,7 +1159,7 @@ export default function StudentDetail() {
                               )}
                             </td>
                             <td style={{ whiteSpace: 'nowrap' }}>Mũi {v.doseNumber || 1}</td>
-                            <td style={{ whiteSpace: 'nowrap' }}>{v.vaccinatedDate ? new Date(v.vaccinatedDate).toLocaleDateString('vi-VN') : '—'}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>{formatVietnamDate(v.vaccinatedDate, '—')}</td>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               <span className={`student-status ${v.status === 'completed' ? 'enrolled' : 'temporarily_absent'}`}>
                                 {v.status === 'completed' ? 'Đã tiêm' : v.status === 'scheduled' ? 'Lịch hẹn' : 'Chưa tiêm'}
@@ -1204,7 +1204,7 @@ export default function StudentDetail() {
                           Lớp {item.fromClassName} → Lớp {item.toClassName}
                         </strong>
                         <small style={{ color: '#64748b' }}>
-                          Hiệu lực: {new Date(item.effectiveDate).toLocaleDateString('vi-VN')}
+                          Hiệu lực: {formatVietnamDate(item.effectiveDate, '—')}
                         </small>
                       </div>
                       <p style={{ margin: '4px 0', fontSize: '13px', color: '#475569' }}>
@@ -1452,8 +1452,7 @@ export default function StudentDetail() {
 
                     <label className="form-wide">
                       Ngày hiệu lực chuyển lớp
-                      <input
-                        type="date"
+                      <DatePickerInput
                         required
                         disabled={transferring || refreshing || !!indeterminateOp}
                         value={transferForm.effectiveDate}

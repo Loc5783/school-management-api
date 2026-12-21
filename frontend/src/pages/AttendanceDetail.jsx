@@ -19,6 +19,7 @@ import {
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   BunnyCarrotEmptyIllustration,
   KiteChildEmptyIllustration,
@@ -74,12 +75,7 @@ const formatClockTime = (value) => {
   });
 };
 
-const formatDateVN = (value) => {
-  if (!value) return '—';
-  const dt = new Date(value);
-  if (Number.isNaN(dt.getTime())) return '—';
-  return dt.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-};
+const formatDateVN = (value) => formatVietnamDate(value, '—');
 
 export default function AttendanceDetail() {
   const { classroomId } = useParams();

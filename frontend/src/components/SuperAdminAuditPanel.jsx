@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import {
   getSuperAdminAuditLogs,
   getSuperAdminSchoolLogs,
@@ -307,25 +308,21 @@ export default function SuperAdminAuditPanel({
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
             <span>Từ ngày</span>
-            <input
-              type="date"
+            <DatePickerInput
               aria-label="Từ ngày"
               value={fromDate}
               max={toDate || undefined}
               onChange={(e) => setFromDate(e.target.value)}
-              style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', fontWeight: 600 }}
             />
           </label>
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
             <span>Đến ngày</span>
-            <input
-              type="date"
+            <DatePickerInput
               aria-label="Đến ngày"
               value={toDate}
               min={fromDate || undefined}
               onChange={(e) => setToDate(e.target.value)}
-              style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', fontWeight: 600 }}
             />
           </label>
 

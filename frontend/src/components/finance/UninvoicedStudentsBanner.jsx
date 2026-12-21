@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import Icon from '../Icon';
+import { formatVietnamPeriod } from '../../utils/dateHelpers';
 import { matchesVietnameseKeyword } from '../../utils/vietnameseSearch';
 
 /**
@@ -22,6 +23,7 @@ import { matchesVietnameseKeyword } from '../../utils/vietnameseSearch';
 export default function UninvoicedStudentsBanner({ coverage, period, onIssueClick = null }) {
   const [openModal, setOpenModal] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const periodDisplay = formatVietnamPeriod(period);
 
   const totalEnrolled = Number(coverage?.totalEnrolledStudents || 0);
   const invoiced = Number(coverage?.invoicedStudentsCount || 0);
@@ -82,8 +84,8 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
             </strong>
             <small style={{ color: isComplete ? '#166534' : '#B45309' }}>
               {isComplete
-                ? `Toàn bộ học sinh đang theo học đã có phiếu học phí kỳ ${period}.`
-                : `Kỳ ${period} vẫn còn ${uninvoiced} học sinh đang theo học chưa được lập phiếu học phí.`}
+                ? `Toàn bộ học sinh đang theo học đã có phiếu học phí kỳ ${periodDisplay}.`
+                : `Kỳ ${periodDisplay} vẫn còn ${uninvoiced} học sinh đang theo học chưa được lập phiếu học phí.`}
             </small>
           </div>
         </div>
@@ -106,7 +108,7 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
               </button>
             ) : (
               <Link className="button button-primary" to={`/finance?tab=create&period=${period}`}>
-                Lập phiếu kỳ {period}
+                Lập phiếu kỳ {periodDisplay}
               </Link>
             )}
           </div>
@@ -119,7 +121,7 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
             className="modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label={`Danh sách học sinh chưa có phiếu học phí kỳ ${period}`}
+            aria-label={`Danh sách học sinh chưa có phiếu học phí kỳ ${periodDisplay}`}
             onClick={() => setOpenModal(false)}
           >
             <div
@@ -129,7 +131,7 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
             >
               <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <div>
-                  <p className="card-kicker" style={{ margin: 0 }}>RÀ SOÁT ĐỘ PHỦ KỲ {period}</p>
+                  <p className="card-kicker" style={{ margin: 0 }}>RÀ SOÁT ĐỘ PHỦ KỲ {periodDisplay}</p>
                   <h3 style={{ margin: '4px 0 0' }}>
                     {uninvoiced} học sinh chưa có phiếu học phí
                   </h3>

@@ -13,10 +13,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { listStudents } from '../api/students';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
-import { toVietnamDateInput } from '../utils/dateHelpers';
+import { formatVietnamDate, toVietnamDateInput } from '../utils/dateHelpers';
 import { formatAgeGroupLabel } from '../utils/preschoolOptions';
 
 const getTodayYmd = () =>
@@ -34,14 +35,7 @@ const toReportDateKey = (report) => {
   return toVietnamDateInput(report?.reportDate);
 };
 
-const formatDateVN = (ymdOrIso) => {
-  if (!ymdOrIso) return '—';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(ymdOrIso))) {
-    return String(ymdOrIso).split('-').reverse().join('/');
-  }
-  const d = new Date(ymdOrIso);
-  return Number.isNaN(d.getTime()) ? String(ymdOrIso) : d.toLocaleDateString('vi-VN');
-};
+const formatDateVN = (ymdOrIso) => formatVietnamDate(ymdOrIso, '—');
 
 const createEmptyCare = (classroomId = '', reportDate = getTodayYmd()) => ({
   classroomId,
@@ -861,9 +855,8 @@ export default function DailyCare() {
 
                       <div className="dc-date-inline">
                         <label htmlFor="dc-care-date">Ngày ghi sổ:</label>
-                        <input
+                        <DatePickerInput
                           id="dc-care-date"
-                          type="date"
                           max={getTodayYmd()}
                           value={care.reportDate}
                           onChange={(event) => changeCareDate(event.target.value)}

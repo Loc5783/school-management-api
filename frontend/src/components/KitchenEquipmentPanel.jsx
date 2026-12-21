@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import CurrencyInput from './ui/CurrencyInput';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   approveKitchenRequest,
   createEquipment,
@@ -49,11 +50,7 @@ const REQUEST_TYPE_OPTIONS = [
 const CATEGORY_LABEL_MAP = Object.fromEntries(CATEGORY_OPTIONS.map((c) => [c.value, c.label]));
 const REQUEST_TYPE_LABEL_MAP = Object.fromEntries(REQUEST_TYPE_OPTIONS.map((t) => [t.value, t.label]));
 
-const formatDateVN = (val) => {
-  if (!val) return 'Chưa ghi nhận';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? 'Chưa ghi nhận' : d.toLocaleDateString('vi-VN');
-};
+const formatDateVN = (val) => formatVietnamDate(val, 'Chưa ghi nhận');
 
 const toDateInput = (val) => {
   if (!val) return '';

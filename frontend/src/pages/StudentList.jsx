@@ -11,6 +11,7 @@ import { autoSyncParentAccounts, previewAutoSyncParentAccounts } from '../api/sy
 import { getSchoolCampuses } from '../api/multiSchool';
 import api from '../api/axiosConfig';
 import { AGE_GROUP_OPTIONS } from '../utils/preschoolOptions';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
 
 const PAGE_SIZE = 10;
@@ -457,7 +458,7 @@ export default function StudentList() {
                         )}
                       </td>
                       <td>
-                        {student.birthDate ? new Date(student.birthDate).toLocaleDateString('vi-VN') : '—'}
+                        {formatVietnamDate(student.birthDate, '—')}
                       </td>
                       <td>
                         <span className={`student-status ${student.status}`}>

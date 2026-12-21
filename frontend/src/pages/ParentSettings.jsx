@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { getStoredTenant } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 
@@ -235,7 +236,7 @@ export default function ParentSettings() {
                     <article key={item._id}>
                       <div>
                         <b>{item.subject}</b>
-                        <small>{item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '—'} · {statusText[item.status] || item.status}</small>
+                        <small>{formatVietnamDate(item.createdAt, '—')} · {statusText[item.status] || item.status}</small>
                       </div>
                       <p>{item.message}</p>
                       {item.response && <p><b>Nhà trường:</b> {item.response}</p>}

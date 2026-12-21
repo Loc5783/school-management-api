@@ -4,6 +4,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
 import { confirmAction } from '../utils/confirmDialog';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
 import {
   normalizeAllergiesDeclaration,
@@ -58,8 +59,7 @@ const formatChangeValue = (key, value) => {
   if (value == null || value === '') return 'Chưa khai báo';
   if (key === 'gender') return value === 'male' ? 'Nam' : value === 'female' ? 'Nữ' : String(value);
   if (key === 'birthDate') {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('vi-VN');
+    return formatVietnamDate(value, String(value));
   }
   if (key === 'foodTexture') {
     return FOOD_TEXTURE_LABELS[value] || String(value);
@@ -198,7 +198,7 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                       )}
                       <small>
                         {request.className || 'Chưa xếp lớp'} · Phụ huynh gửi: {request.requesterName}
-                        {request.createdAt ? ` · Ngày gửi: ${new Date(request.createdAt).toLocaleDateString('vi-VN')}` : ''}
+                        {request.createdAt ? ` · Ngày gửi: ${formatVietnamDate(request.createdAt)}` : ''}
                       </small>
                     </div>
                   </div>
@@ -282,7 +282,7 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                   <footer className="profile-request-review">
                     <Icon name={request.status === 'approved' ? 'check' : 'alertCircle'} size={15} />
                     <span>
-                      {request.reviewerName || 'Nhà trường'} · {request.reviewedAt ? new Date(request.reviewedAt).toLocaleDateString('vi-VN') : '—'}
+                      {request.reviewerName || 'Nhà trường'} · {formatVietnamDate(request.reviewedAt, '—')}
                       {request.reviewNote ? ` · ${request.reviewNote}` : ''}
                     </span>
                   </footer>

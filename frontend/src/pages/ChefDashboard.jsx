@@ -15,6 +15,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { formatVietnamClock, formatVietnamDateTime } from '../utils/dateHelpers';
 import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
@@ -506,7 +507,7 @@ export default function ChefDashboard() {
           <div className="chef-toolbar-actions">
             <label>
               Ngày phục vụ
-              <input type="date" value={date} onChange={(event) => changeDate(event.target.value)} />
+              <DatePickerInput value={date} onChange={(event) => changeDate(event.target.value)} />
             </label>
             <button type="button" className="button button-secondary" onClick={refresh} disabled={state.loading}>
               <Icon name="refresh" size={15} />

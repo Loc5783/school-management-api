@@ -4,7 +4,9 @@ import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import SkeletonState from '../components/ui/SkeletonState';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
 import { getEffectivePosition, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 
@@ -51,7 +53,7 @@ const deliveryDateState = (value) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   if (Number.isNaN(date.getTime()) || date < today) return { label: 'Cần cập nhật', invalid: true };
-  return { label: date.toLocaleDateString('vi-VN'), invalid: false };
+  return { label: formatVietnamDate(date), invalid: false };
 };
 const assetStatus = (status) => ({
   active: ['Đang sử dụng', 'success'],
@@ -637,7 +639,7 @@ export default function AssetManagement() {
 
           {activeTab === 'orders' && canViewOrders && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">THEO DÕI MUA HÀNG</p><h2>Đơn đặt hàng</h2><p>Các đơn đã được tạo từ đề xuất mua sắm được phê duyệt.</p></div><span className="history-count">{orders.length} đơn hàng</span></div>
-            {orders.length ? <div className="order-grid">{orders.map((order) => { const delivery = deliveryDateState(order.expectedDelivery); const supInfo = resolveOrderSupplierInfo(order); return <article key={order._id} className={`order-card ${delivery.invalid && order.status === 'ordered' ? 'has-invalid-date' : ''}`}><div><span className="order-icon"><Icon name="money" size={18} /></span><small>MÃ ĐƠN HÀNG</small><h3>{order.orderCode || `Đơn #${String(order._id).slice(-6).toUpperCase()}`}</h3><p>{supInfo.name}{supInfo.isInactive && <span style={historyTagStyle}>(Ngừng hợp tác)</span>}</p></div><span className={`asset-badge ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'info'}`}>{order.status === 'ordered' ? 'Đã đặt' : order.status === 'delivered' ? 'Đã giao' : order.status === 'cancelled' ? 'Đã hủy' : 'Chờ đặt'}</span><dl><div><dt>Ngày lập</dt><dd>{new Date(order.createdAt).toLocaleDateString('vi-VN')}</dd></div><div><dt>Dự kiến giao</dt><dd className={delivery.invalid ? 'invalid-date' : ''}>{delivery.label}</dd></div><div><dt>Tổng giá trị</dt><dd>{money(order.totalAmount)}</dd></div></dl>{canManageOrders && order.status === 'ordered' && <div className="order-card-actions"><button className="button button-secondary" disabled={submitting} onClick={() => setEditingOrder({ ...order, expectedDelivery: delivery.invalid ? dateInputValue(new Date(Date.now() + 7 * 86400000)) : dateInputValue(new Date(order.expectedDelivery)) })}>Sửa ngày giao</button><button className="button order-cancel-button" disabled={submitting} onClick={() => updateOrderStatus(order, 'cancelled')}>Hủy đơn</button><button className="button button-primary" disabled={submitting} onClick={() => updateOrderStatus(order, 'delivered')}>Xác nhận đã giao</button></div>}</article>; })}</div> : <EmptyState icon="money" title="Chưa có đơn đặt hàng" text="Sau khi duyệt đề xuất, mở đề xuất đó và chọn “Tạo đơn đặt hàng” để chuyển sang bước mua hàng." />}
+            {orders.length ? <div className="order-grid">{orders.map((order) => { const delivery = deliveryDateState(order.expectedDelivery); const supInfo = resolveOrderSupplierInfo(order); return <article key={order._id} className={`order-card ${delivery.invalid && order.status === 'ordered' ? 'has-invalid-date' : ''}`}><div><span className="order-icon"><Icon name="money" size={18} /></span><small>MÃ ĐƠN HÀNG</small><h3>{order.orderCode || `Đơn #${String(order._id).slice(-6).toUpperCase()}`}</h3><p>{supInfo.name}{supInfo.isInactive && <span style={historyTagStyle}>(Ngừng hợp tác)</span>}</p></div><span className={`asset-badge ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'info'}`}>{order.status === 'ordered' ? 'Đã đặt' : order.status === 'delivered' ? 'Đã giao' : order.status === 'cancelled' ? 'Đã hủy' : 'Chờ đặt'}</span><dl><div><dt>Ngày lập</dt><dd>{formatVietnamDate(order.createdAt)}</dd></div><div><dt>Dự kiến giao</dt><dd className={delivery.invalid ? 'invalid-date' : ''}>{delivery.label}</dd></div><div><dt>Tổng giá trị</dt><dd>{money(order.totalAmount)}</dd></div></dl>{canManageOrders && order.status === 'ordered' && <div className="order-card-actions"><button className="button button-secondary" disabled={submitting} onClick={() => setEditingOrder({ ...order, expectedDelivery: delivery.invalid ? dateInputValue(new Date(Date.now() + 7 * 86400000)) : dateInputValue(new Date(order.expectedDelivery)) })}>Sửa ngày giao</button><button className="button order-cancel-button" disabled={submitting} onClick={() => updateOrderStatus(order, 'cancelled')}>Hủy đơn</button><button className="button button-primary" disabled={submitting} onClick={() => updateOrderStatus(order, 'delivered')}>Xác nhận đã giao</button></div>}</article>; })}</div> : <EmptyState icon="money" title="Chưa có đơn đặt hàng" text="Sau khi duyệt đề xuất, mở đề xuất đó và chọn “Tạo đơn đặt hàng” để chuyển sang bước mua hàng." />}
           </section>}
         </>}
       </section>
@@ -733,7 +735,7 @@ export default function AssetManagement() {
               <datalist id="procurement-suppliers">{suppliers.map((supplier) => <option key={supplier._id} value={supplier.name}>{supplier.phone ? `${supplier.code || ''} · ${supplier.phone}` : ''}</option>)}</datalist>
             </Field>
             <div className="asset-form-grid">
-              <Field label="Ngày dự kiến giao" hint="Không được trước hôm nay hoặc quá 2 năm"><input type="date" min={dateInputValue()} value={orderDraft.expectedDelivery} onChange={(event) => setOrderDraft({ ...orderDraft, expectedDelivery: event.target.value })} required /></Field>
+              <Field label="Ngày dự kiến giao" hint="Không được trước hôm nay hoặc quá 2 năm"><DatePickerInput min={dateInputValue()} value={orderDraft.expectedDelivery} onChange={(event) => setOrderDraft({ ...orderDraft, expectedDelivery: event.target.value })} required /></Field>
               <Field label="Ghi chú đặt hàng" hint="Không bắt buộc"><input value={orderDraft.note} maxLength="500" onChange={(event) => setOrderDraft({ ...orderDraft, note: event.target.value })} placeholder="Ví dụ: Giao trong giờ hành chính" /></Field>
             </div>
             <div className="asset-order-items">
@@ -755,7 +757,7 @@ export default function AssetManagement() {
       {editingOrder && (
         <Modal title="Cập nhật ngày giao" subtitle={`${editingOrder.orderCode} · ${editingOrder.supplierName}`} onClose={() => { if (!submitting) setEditingOrder(null); }}>
           <form className="asset-form" onSubmit={handleUpdateOrderDetails}>
-            <Field label="Ngày dự kiến giao" hint="Dùng để nhà trường theo dõi đơn đang chờ"><input type="date" min={dateInputValue()} value={editingOrder.expectedDelivery} onChange={(event) => setEditingOrder({ ...editingOrder, expectedDelivery: event.target.value })} required /></Field>
+            <Field label="Ngày dự kiến giao" hint="Dùng để nhà trường theo dõi đơn đang chờ"><DatePickerInput min={dateInputValue()} value={editingOrder.expectedDelivery} onChange={(event) => setEditingOrder({ ...editingOrder, expectedDelivery: event.target.value })} required /></Field>
             <Field label="Ghi chú" hint="Không bắt buộc"><textarea rows="3" maxLength="500" value={editingOrder.note || ''} onChange={(event) => setEditingOrder({ ...editingOrder, note: event.target.value })} /></Field>
             <ModalActions onCancel={() => setEditingOrder(null)} submitting={submitting} submit="Lưu ngày giao" />
           </form>
@@ -911,12 +913,12 @@ function RequestCard({ request, canReview, isLevel1Only = false, canCreateOrder,
           Người đề xuất: <b>{requesterLabel}</b>
           {isRequesterInactive && <span style={historyTagStyle}>(Đã nghỉ việc)</span>}
         </small>
-        <small>Lập ngày {new Date(request.createdAt).toLocaleDateString('vi-VN')}</small>
+        <small>Lập ngày {formatVietnamDate(request.createdAt)}</small>
         {(request.approverLevel2Name || request.approverLevel1Name) && (
           <small style={{ color: '#065f46', marginTop: 2 }}>
             Người phê duyệt: <b>{request.approverLevel2Name || request.approverLevel1Name}</b>
             {(request.approverLevel2At || request.approverLevel1At)
-              ? ` · ${new Date(request.approverLevel2At || request.approverLevel1At).toLocaleDateString('vi-VN')}`
+              ? ` · ${formatVietnamDate(request.approverLevel2At || request.approverLevel1At)}`
               : ''}
           </small>
         )}

@@ -9,6 +9,7 @@ import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
 import RowOverflowMenu from '../components/ui/RowOverflowMenu';
 import SkeletonState from '../components/ui/SkeletonState';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   validateVietnamesePersonName,
   validateVietnamesePhoneStrict,
@@ -314,8 +315,7 @@ const formatHistoryFieldValue = (key, rawVal) => {
   if (key === 'lowMonthlySalaryConfirmed') return rawVal ? 'Đã xác nhận' : 'Chưa xác nhận';
   if (key === 'userId') return rawVal ? 'Đã gắn tài khoản' : 'Chưa gắn tài khoản';
   if (['birthDate', 'idCardIssueDate', 'startDate', 'contractSignedDate', 'contractStartDate', 'endDate'].includes(key)) {
-    const parsed = new Date(rawVal);
-    return Number.isNaN(parsed.getTime()) ? String(rawVal) : parsed.toLocaleDateString('vi-VN');
+    return formatVietnamDate(rawVal, String(rawVal));
   }
   if (key === 'qualification' && typeof rawVal === 'object') {
     const parts = [
@@ -330,8 +330,8 @@ const formatHistoryFieldValue = (key, rawVal) => {
   if (key === 'healthCheck' && typeof rawVal === 'object') {
     const parts = [
       rawVal.status ? formatHrHealthStatusLabel(rawVal.status) : '',
-      rawVal.lastCheckDate ? `Khám: ${new Date(rawVal.lastCheckDate).toLocaleDateString('vi-VN')}` : '',
-      rawVal.expiryDate ? `Hạn: ${new Date(rawVal.expiryDate).toLocaleDateString('vi-VN')}` : ''
+      rawVal.lastCheckDate ? `Khám: ${formatVietnamDate(rawVal.lastCheckDate)}` : '',
+      rawVal.expiryDate ? `Hạn: ${formatVietnamDate(rawVal.expiryDate)}` : ''
     ].filter(Boolean);
     return parts.length ? parts.join(' · ') : 'Chưa thiết lập';
   }
@@ -1688,7 +1688,7 @@ export default function EmployeeManagement() {
                                     <small style={{ display: 'block', color: '#64748b' }}>
                                       {item.idCard ? `CCCD: ${formatMaskedCode(item.idCard, isRowRevealed)}` : ''}
                                       {item.idCard && item.birthDate ? ' · ' : ''}
-                                      {item.birthDate ? `NS: ${new Date(item.birthDate).toLocaleDateString('vi-VN')}` : ''}
+                                      {item.birthDate ? `NS: ${formatVietnamDate(item.birthDate)}` : ''}
                                     </small>
                                   )}
                                 </div>
@@ -1719,7 +1719,7 @@ export default function EmployeeManagement() {
                             <td>
                               <div>{contractTypeText[item.contractType] || 'Chưa cập nhật'}</div>
                               <small style={{ display: 'block', color: '#64748b' }}>
-                                {item.startDate ? `Vào làm: ${new Date(item.startDate).toLocaleDateString('vi-VN')}` : 'Chưa ghi ngày vào'}
+                                {item.startDate ? `Vào làm: ${formatVietnamDate(item.startDate)}` : 'Chưa ghi ngày vào'}
                                 {mediaCount > 0 ? ` · ${mediaCount} tệp` : ''}
                               </small>
                             </td>

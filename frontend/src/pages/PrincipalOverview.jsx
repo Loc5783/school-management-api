@@ -12,6 +12,7 @@ import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isBranchLockedUser, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled, syncStoredTenantModules } from '../utils/tenantModules';
 import { buildCampusOptions } from '../utils/preschoolOptions';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import './PrincipalOverview.css';
 
 const formatMoney = (value) =>
@@ -27,12 +28,7 @@ const formatCompactMoney = (value) => {
   return `${num} đ`;
 };
 
-const formatDateVi = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString('vi-VN');
-};
+const formatDateVi = (value) => formatVietnamDate(value, '—');
 
 const currentMonthValue = () =>
   new Intl.DateTimeFormat('en-CA', {

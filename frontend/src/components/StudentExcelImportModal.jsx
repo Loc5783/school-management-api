@@ -12,6 +12,7 @@ import Icon from './Icon';
 import EnrollmentStandardWarnings from './students/EnrollmentStandardWarnings';
 import StudentPagination from './StudentPagination';
 import { downloadExcelTemplate, previewExcelImport, confirmExcelImport } from '../api/students';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
 
 const MULTI_CLASS_TARGET = '__ALL__';
@@ -488,7 +489,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                           <td><strong>{s.fullName}</strong></td>
                           <td>{s.currentClassName || s.className || '—'}</td>
                           <td>{s.gender === 'female' ? 'Nữ' : 'Nam'}</td>
-                          <td>{s.birthDate ? new Date(s.birthDate).toLocaleDateString('vi-VN') : '—'}</td>
+                          <td>{formatVietnamDate(s.birthDate, '—')}</td>
                         </tr>
                       ))}
                     </tbody>

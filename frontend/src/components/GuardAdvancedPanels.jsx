@@ -18,8 +18,9 @@ const deliveryInitial = {
   allowedArea: 'Khu vực giao nhận',
   note: ''
 };
+import { formatVietnamDate } from '../utils/dateHelpers';
 const emergencyInitial = { level: 'security', title: '', instructions: '' };
-const viDate = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('vi-VN') : '—');
+const viDate = (value) => formatVietnamDate(value, '—');
 const viDateTime = (value) => {
   if (!value) return '—';
   const parsed = new Date(value);

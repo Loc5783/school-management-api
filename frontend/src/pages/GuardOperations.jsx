@@ -4,7 +4,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import QrScanner from '../components/QrScanner';
+import { formatVietnamDate } from '../utils/dateHelpers';
 import StudentPagination from '../components/StudentPagination';
 import { GuardDeliveryPanel, GuardEmergencyPanel, GuardReportPanel } from '../components/GuardAdvancedPanels';
 import { confirmAction } from '../utils/confirmDialog';
@@ -504,7 +506,7 @@ export default function GuardOperations() {
     ...(isManager ? [['reports', 'Báo cáo an ninh', 'chart']] : [])
   ], [isGateBoothStaff, isSupervisor, isManager]);
 
-  return <AppShell title={isGateBoothStaff ? 'Trực cổng trường' : 'Giám sát An ninh & Sự cố cổng'} subtitle={isGateBoothStaff ? 'Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn.' : 'Theo dõi tình hình an ninh cổng trường, khách ra vào, sự cố và cảnh báo khẩn cấp.'} actions={<label className="guard-date-filter">Ngày xem<input type="date" value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
+  return <AppShell title={isGateBoothStaff ? 'Trực cổng trường' : 'Giám sát An ninh & Sự cố cổng'} subtitle={isGateBoothStaff ? 'Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn.' : 'Theo dõi tình hình an ninh cổng trường, khách ra vào, sự cố và cảnh báo khẩn cấp.'} actions={<label className="guard-date-filter">Ngày xem<DatePickerInput value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
     {state.error && <div className="form-error guard-notice">{state.error}</div>}
     {state.success && <div className="timekeeping-notice success guard-notice">{state.success}</div>}
     {liveScanBanner && (
@@ -691,7 +693,7 @@ export default function GuardOperations() {
             </div>
           </article>
           <article className="content-card">
-            <div className="card-heading"><div><p className="card-kicker">NHẬT KÝ CỔNG</p><h2>{gateEvents.length} lượt ngày {new Date(`${date}T00:00:00`).toLocaleDateString('vi-VN')}</h2></div></div>
+            <div className="card-heading"><div><p className="card-kicker">NHẬT KÝ CỔNG</p><h2>{gateEvents.length} lượt ngày {formatVietnamDate(date)}</h2></div></div>
             <div className="guard-log-list">
               {gateEvents.length ? gateEvents.slice((gatePage - 1) * 10, gatePage * 10).map((item) => <article key={item._id}>
                 <span className={`guard-event-icon ${item.direction}`}><Icon name={item.direction === 'arrival' ? 'arrowRight' : 'logout'} /></span>
