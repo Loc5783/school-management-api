@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
 import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
 import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
@@ -693,9 +694,9 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                         <label className="hn-field-label" htmlFor="pf-birthdate">
                           Ngày tháng năm sinh {computedAge != null ? `(${computedAge} tuổi)` : ''}
                         </label>
-                        <input
+                        <DatePickerInput
                           id="pf-birthdate"
-                          type="date"
+                          max={getVietnamToday()}
                           value={form.birthDate}
                           onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
                         />
@@ -829,9 +830,9 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                           <label className="hn-field-label" htmlFor="pf-idcard-date">
                             Ngày cấp CCCD
                           </label>
-                          <input
+                          <DatePickerInput
                             id="pf-idcard-date"
-                            type="date"
+                            max={getVietnamToday()}
                             value={form.idCardIssueDate}
                             onChange={(e) => setForm({ ...form, idCardIssueDate: e.target.value })}
                           />

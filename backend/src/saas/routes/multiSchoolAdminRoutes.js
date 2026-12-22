@@ -38,7 +38,9 @@ const {
   listSchoolAccountsHandler,
   createSchoolAccountHandler,
   updateSchoolAccountHandler,
-  checkPlatformAccountAvailabilityHandler
+  checkPlatformAccountAvailabilityHandler,
+  listCrossSchoolDuplicateAccountsHandler,
+  separateCrossSchoolDuplicateAccountsHandler
 } = require('../controllers/multiSchoolAdminController');
 const {
   listSchoolCampusesBySuperAdmin,
@@ -82,6 +84,8 @@ router.post('/me/2fa/disable', authLimiter, disableSuperAdmin2fa);
 router.post('/me/password', authLimiter, changeSuperAdminPassword);
 router.get('/schools/lookup', searchSchoolsLookupHandler);
 router.get('/accounts/check-availability', checkPlatformAccountAvailabilityHandler);
+router.get('/accounts/duplicates', listCrossSchoolDuplicateAccountsHandler);
+router.post('/accounts/duplicates/separate', requirePlatformRole(['platform_lead']), separateCrossSchoolDuplicateAccountsHandler);
 router.get('/schools', listAllSchoolsOverview);
 router.get('/growth-report', getPlatformGrowthReportHandler);
 router.get('/schools/:id/report', getSchoolDetailedReportHandler);

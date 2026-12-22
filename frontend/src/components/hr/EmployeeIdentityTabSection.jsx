@@ -1,13 +1,13 @@
 /**
  * @fileoverview Phân vùng Tab 1 ("1. Cá nhân & CCCD") tinh gọn của Modal Thêm/Cập nhật Nhân sự.
- * Gom 6 trường cốt lõi vừa gọn trong 1 màn hình không cần cuộn dọc khi tạo nhân sự mới,
- * kèm kiểm tra trùng `username` toàn hệ thống theo thời gian thực và icon mắt ẩn/hiện mật khẩu.
+ * Kèm kiểm tra trùng `username` & `SĐT nhân sự` toàn hệ thống theo thời gian thực và hộp đổi TK/mật khẩu cho HR/Admin.
  */
 
-import { useEffect, useRef, useState } from 'react';
 import Icon from '../Icon';
 import EmployeeOptionalIdentityDrawer from './EmployeeOptionalIdentityDrawer';
-import { checkAccountAvailability } from '../../api/systemUsers';
+import EmployeeAccountCredentialBox from './EmployeeAccountCredentialBox';
+import useStaffIdentityAvailability from '../../hooks/useStaffIdentityAvailability';
+import { MIN_PASSWORD_LENGTH } from '../../utils/passwordPolicy';
 import { DEFAULT_DEPARTMENT_BY_POSITION } from '../../utils/preschoolOptions';
 import {
   ACCOUNT_ROLE_BY_POSITION,
@@ -41,46 +41,13 @@ export default function EmployeeIdentityTabSection({
   employeeCodeCheck = {},
   photoBarSlot = null
 }) {
-  const [usernameCheck, setUsernameCheck] = useState({
-    checking: false,
-    checked: false,
-    available: true,
-    message: '',
-    suggestedUsername: ''
+  const { usernameCheck, phoneCheck } = useStaffIdentityAvailability({
+    editingEmployee,
+    accountMode: form.accountMode,
+    accountUsername: form.accountUsername,
+    phone: form.phone,
+    userId: form.userId
   });
-  const usernameReqRef = useRef(0);
-
-  useEffect(() => {
-    const reqId = ++usernameReqRef.current;
-    const rawUsername = String(form.accountUsername || '').trim();
-    if (editingEmployee || form.accountMode !== 'create_new' || rawUsername.length < 3) {
-      const clearTimer = window.setTimeout(() => {
-        setUsernameCheck({ checking: false, checked: false, available: true, message: '', suggestedUsername: '' });
-      }, 0);
-      return () => window.clearTimeout(clearTimer);
-    }
-
-    const timer = window.setTimeout(async () => {
-      setUsernameCheck((prev) => ({ ...prev, checking: true }));
-      try {
-        const res = await checkAccountAvailability({ username: rawUsername });
-        if (reqId !== usernameReqRef.current) return;
-        const u = res.data?.data?.username || {};
-        setUsernameCheck({
-          checking: false,
-          checked: Boolean(u.checked),
-          available: u.available !== false,
-          message: u.message || '',
-          suggestedUsername: u.suggestedUsername || ''
-        });
-      } catch {
-        if (reqId !== usernameReqRef.current) return;
-        setUsernameCheck({ checking: false, checked: false, available: true, message: '', suggestedUsername: '' });
-      }
-    }, 320);
-
-    return () => window.clearTimeout(timer);
-  }, [editingEmployee, form.accountMode, form.accountUsername]);
 
   return (
     <div className="student-form-grid">
@@ -130,6 +97,11 @@ export default function EmployeeIdentityTabSection({
         Số điện thoại *
         <input
           value={form.phone}
+          style={
+            phoneCheck.checked
+              ? { borderColor: phoneCheck.available ? '#16a34a' : '#dc2626' }
+              : undefined
+          }
           onChange={(e) => {
             const nextPhone = e.target.value;
             const normalizedDigits = nextPhone.replace(/\D/g, '');
@@ -144,6 +116,11 @@ export default function EmployeeIdentityTabSection({
           placeholder="VD: 0901 234 567"
           required
         />
+        {phoneCheck.checked && !phoneCheck.available && (
+          <small style={{ display: 'block', marginTop: 3, fontSize: 12, fontWeight: 700, color: '#b91c1c' }}>
+            {phoneCheck.message}
+          </small>
+        )}
       </label>
 
       {!editingEmployee && form.accountMode === 'create_new' && (
@@ -287,7 +264,7 @@ export default function EmployeeIdentityTabSection({
                   autoComplete="new-password"
                   value={form.accountPassword}
                   onChange={(e) => setForm({ ...form, accountPassword: e.target.value })}
-                  placeholder="Tối thiểu 6 ký tự"
+                  placeholder={`Tối thiểu ${MIN_PASSWORD_LENGTH} ký tự`}
                   required
                 />
                 <button
@@ -319,15 +296,24 @@ export default function EmployeeIdentityTabSection({
         </>
       )}
 
-      {(editingEmployee || form.accountMode === 'link_existing') && (
+      {editingEmployee ? (
+        <EmployeeAccountCredentialBox
+          editingEmployee={editingEmployee}
+          form={form}
+          setForm={setForm}
+          viewerRole={role}
+          staffAccounts={staffAccounts}
+          chooseStaffAccount={chooseStaffAccount}
+          roleText={roleText}
+          generateInitialStaffPassword={generateInitialStaffPassword}
+        />
+      ) : form.accountMode === 'link_existing' && (
         <label className="form-wide">
           Tài khoản đăng nhập liên kết
           <select value={form.userId} onChange={(e) => chooseStaffAccount(e.target.value)}>
             <option value="">Chưa liên kết tài khoản</option>
             {staffAccounts.map((account) => {
-              const unavailable = Boolean(
-                account.employeeProfile && String(account.employeeProfile._id) !== String(editingEmployee?._id)
-              );
+              const unavailable = Boolean(account.employeeProfile);
               return (
                 <option key={account._id} value={account._id} disabled={unavailable}>
                   {account.profile?.fullName || account.username} · @{account.username} ·{' '}

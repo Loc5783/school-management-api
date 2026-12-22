@@ -1706,6 +1706,19 @@ const createEmployee = async (req, res) => {
                 throw httpError('Không thể liên kết tài khoản nhân sự thuộc phân hiệu khác', 403);
             }
 
+            // Kiểm tra chống trùng toàn hệ thống cho Tên đăng nhập, Email & Số điện thoại nhân sự (kể cả khi chỉ lưu hồ sơ HR chưa cấp TK)
+            const {
+                assertNewEmployeeGlobalIdentityUnique
+            } = require('../services/hrAccountCredentialService');
+            await assertNewEmployeeGlobalIdentityUnique({
+                accountUsername: !linkedUser && body.createAccount === true ? String(body.accountUsername || '').trim() : '',
+                email: String(data.email || linkedUser?.profile?.email || '').trim().toLowerCase(),
+                phone: String(data.phone || linkedUser?.profile?.phone || '').trim(),
+                tenantFilter,
+                linkedUser,
+                session
+            });
+
             // Hỗ trợ luồng 1 bước: Tạo đồng thời Tài khoản đăng nhập & Hồ sơ Nhân sự ngay trong cùng 1 form
             if (!linkedUser && body.createAccount === true) {
                 const {
@@ -1882,6 +1895,7 @@ const updateEmployee = async (req, res) => {
         const shouldReleaseClassrooms = body.releaseClassroomAssignments !== false;
         let promotionNotification = null;
         let teacherContinuityDispatch = null;
+        let credentialHandover = null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
@@ -1931,7 +1945,7 @@ const updateEmployee = async (req, res) => {
             }
             if (await StaffHandover.exists({ employeeId: req.params.id, status: 'scheduled', ...tenantFilter }).session(session)) throw httpError('Hồ sơ đang chờ bàn giao có hiệu lực. Hãy hủy lịch bàn giao trước khi sửa.', 409);
             const formerLinkedUser = current.userId ? await User.findOne({ _id: current.userId, ...tenantFilter }).session(session) : null;
-            const linkedUser = userIdWasProvided
+            let linkedUser = userIdWasProvided
                 ? (body.userId ? await resolveStaffAccount(body.userId, current._id, session, tenantFilter) : null)
                 : formerLinkedUser;
 
@@ -1982,6 +1996,28 @@ const updateEmployee = async (req, res) => {
             fields.payrollRole = next.payrollRole;
             if (next.contractType === 'indefinite') { fields.endDate = null; next.endDate = null; }
             validateEmployeeData(next, linkedUser, { allowRoleSync: true });
+
+            // Rà soát chống trùng toàn hệ thống (SĐT, Email, Username) & cho phép Admin/HR đổi tên đăng nhập / đặt lại mật khẩu
+            const {
+                syncAndUpdateEmployeeCredentialsInHr
+            } = require('../services/hrAccountCredentialService');
+            const effectiveCampusForAccount = findCampusInTenant(
+                req.tenant,
+                fields.campusCode || fields.campus || current.campusCode || current.campus
+            ) || { code: current.campusCode || MAIN_CAMPUS_CODE, name: current.campus || 'Cơ sở chính' };
+            const credSync = await syncAndUpdateEmployeeCredentialsInHr({
+                currentActor,
+                currentEmployee: current,
+                nextData: next,
+                linkedUser,
+                body,
+                resolvedCampus: effectiveCampusForAccount,
+                tenantFilter,
+                session
+            });
+            const newlyCreatedAccountInUpdate = !linkedUser && Boolean(credSync.linkedUser);
+            linkedUser = credSync.linkedUser;
+            credentialHandover = credSync.credentialHandover;
 
             // Chặn chuyển trạng thái sang 'resigned' nếu nhân sự vẫn còn giữ tài sản nhà trường chưa bàn giao
             if (next.status === 'resigned') {
@@ -2139,6 +2175,8 @@ const updateEmployee = async (req, res) => {
             if (userIdWasProvided) {
                 if (body.userId) update.$set.userId = linkedUser._id;
                 else update.$unset = { ...(update.$unset || {}), userId: 1 };
+            } else if (newlyCreatedAccountInUpdate && linkedUser?._id) {
+                update.$set.userId = linkedUser._id;
             }
             const updated = await Employee.findOneAndUpdate({ _id: current._id, ...tenantFilter }, update, { returnDocument: 'after', runValidators: true, session });
             if (userIdWasProvided && String(formerLinkedUser?._id || '') !== String(linkedUser?._id || '')) {
@@ -2256,8 +2294,11 @@ const updateEmployee = async (req, res) => {
         }
         const updatedRaw = employee?.toObject ? employee.toObject() : { ...employee };
         res.json({
-            message: 'Cập nhật nhân viên thành công',
-            data: employeeView(updatedRaw, req.user.role, { isVicePrincipalCaller: await isVicePrincipal(req) })
+            message: credentialHandover
+                ? `Đã cập nhật hồ sơ & thông tin tài khoản (@${credentialHandover.username}) thành công`
+                : 'Cập nhật nhân viên thành công',
+            data: employeeView(updatedRaw, req.user.role, { isVicePrincipalCaller: await isVicePrincipal(req) }),
+            ...(credentialHandover ? { credentialHandover } : {})
         });
     } catch (error) {
         const status = resolveHrErrorStatus(error);

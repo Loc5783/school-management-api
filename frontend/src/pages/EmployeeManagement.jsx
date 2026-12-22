@@ -7,8 +7,10 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import RowOverflowMenu from '../components/ui/RowOverflowMenu';
 import SkeletonState from '../components/ui/SkeletonState';
+import { validatePasswordPolicy } from '../utils/passwordPolicy';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   validateVietnamesePersonName,
@@ -175,7 +177,7 @@ const suggestNextSequentialEmployeeCode = (employeeList = []) => {
 const generateInitialStaffPassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   let suffix = '';
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 8; i += 1) {
     suffix += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return `Kd@${suffix}9`;
@@ -183,8 +185,9 @@ const generateInitialStaffPassword = () => {
 
 const emptyEmployeeForm = {
   accountMode: 'create_new',
+  createAccountOnEdit: false,
   accountUsername: '',
-  accountPassword: '12345678',
+  accountPassword: generateInitialStaffPassword(),
   accountRole: 'teacher',
   usernameTouched: false,
   userId: '',
@@ -704,17 +707,43 @@ export default function EmployeeManagement() {
           return;
         }
       }
-      const isCreatingAccountInline = !editingEmployee && form.accountMode === 'create_new';
+      const isCreatingAccountInline =
+        (!editingEmployee && form.accountMode === 'create_new') ||
+        (Boolean(editingEmployee) && !form.userId && Boolean(form.createAccountOnEdit));
+      const trimmedAccUsername = String(form.accountUsername || '').trim().replace(/^@+/, '');
+      const trimmedAccPassword = String(form.accountPassword || '').trim();
+
       if (isCreatingAccountInline) {
-        if (String(form.accountUsername || '').trim().length < 3 || /\s/.test(String(form.accountUsername || '').trim())) {
+        if (!/^[a-zA-Z0-9._-]{3,50}$/.test(trimmedAccUsername) || /^[._-]|[._-]$|[._-]{2,}/.test(trimmedAccUsername)) {
           setModalSection('identity');
-          setFormError('Tên đăng nhập phải từ 3 ký tự trở lên và không chứa khoảng trắng.');
+          setFormError('Tên đăng nhập phải từ 3–50 ký tự (chữ không dấu, số, dấu chấm/gạch) và không bắt đầu/kết thúc bằng ký tự đặc biệt.');
           return;
         }
-        if (String(form.accountPassword || '').length < 6) {
+        const newPwdPolicy = validatePasswordPolicy(trimmedAccPassword, {
+          username: trimmedAccUsername,
+          email: String(form.email || '').trim()
+        });
+        if (!newPwdPolicy.isValid) {
           setModalSection('identity');
-          setFormError('Mật khẩu tài khoản khởi tạo phải từ 6 ký tự trở lên.');
+          setFormError(newPwdPolicy.message);
           return;
+        }
+      } else if (editingEmployee && form.userId) {
+        if (trimmedAccUsername && (!/^[a-zA-Z0-9._-]{3,50}$/.test(trimmedAccUsername) || /^[._-]|[._-]$|[._-]{2,}/.test(trimmedAccUsername))) {
+          setModalSection('identity');
+          setFormError('Tên đăng nhập mới chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự).');
+          return;
+        }
+        if (trimmedAccPassword) {
+          const editPwdPolicy = validatePasswordPolicy(trimmedAccPassword, {
+            username: trimmedAccUsername,
+            email: String(form.email || '').trim()
+          });
+          if (!editPwdPolicy.isValid) {
+            setModalSection('identity');
+            setFormError(editPwdPolicy.message);
+            return;
+          }
         }
       }
       if (
@@ -780,11 +809,16 @@ export default function EmployeeManagement() {
         ...(isCreatingAccountInline
           ? {
             createAccount: true,
-            accountUsername: String(form.accountUsername || '').trim(),
-            accountPassword: String(form.accountPassword || '123456'),
+            accountUsername: trimmedAccUsername,
+            accountPassword: trimmedAccPassword,
             accountRole: resolvedAccountRole
           }
-          : {}),
+          : (editingEmployee && form.userId
+            ? {
+              ...(trimmedAccUsername ? { accountUsername: trimmedAccUsername } : {}),
+              ...(trimmedAccPassword ? { accountPassword: trimmedAccPassword } : {})
+            }
+            : {})),
         salaryConfig: {
           ...(editingEmployee?.salaryConfig || {}),
           ...(hideSalaryForViewer
@@ -852,15 +886,24 @@ export default function EmployeeManagement() {
       if (pendingAvatarPreview && pendingAvatarPreview.startsWith('blob:')) {
         URL.revokeObjectURL(pendingAvatarPreview);
       }
+      const serverCredHandover = savedRes?.data?.credentialHandover || null;
       const createdLoginSnapshot = isCreatingAccountInline
         ? {
           fullName: savedRes?.data?.data?.fullName || String(form.fullName || '').trim(),
           employeeCode: savedRes?.data?.data?.employeeCode || String(form.employeeCode || '').trim(),
           positionLabel: positionText[form.position] || form.position || '',
-          username: String(form.accountUsername || '').trim(),
-          password: String(form.accountPassword || '')
+          username: serverCredHandover?.username || trimmedAccUsername,
+          password: serverCredHandover?.temporaryPassword || trimmedAccPassword
         }
-        : null;
+        : serverCredHandover
+          ? {
+            fullName: serverCredHandover.fullName || savedRes?.data?.data?.fullName || String(form.fullName || '').trim(),
+            employeeCode: savedRes?.data?.data?.employeeCode || String(form.employeeCode || '').trim(),
+            positionLabel: positionText[form.position] || form.position || '',
+            username: serverCredHandover.username,
+            password: serverCredHandover.temporaryPassword || '(Giữ nguyên mật khẩu hiện tại)'
+          }
+          : null;
 
       setPendingAvatarFile(null);
       setPendingAvatarPreview('');
@@ -948,8 +991,9 @@ export default function EmployeeManagement() {
     const rawInitialDept = employee?.departmentCode || employee?.departmentName || linkedAccount?.employeeInfo?.departmentCode || '';
     setForm({
       accountMode: employee || linkedAccount ? 'link_existing' : 'create_new',
-      accountUsername: '',
-      accountPassword: '12345678',
+      createAccountOnEdit: false,
+      accountUsername: employee ? (linkedAccount?.username || '') : '',
+      accountPassword: employee ? '' : generateInitialStaffPassword(),
       accountRole: linkedAccount?.role || 'teacher',
       usernameTouched: false,
       userId: String(linkedAccount?._id || employee?.userId?._id || employee?.userId || ''),
@@ -1019,6 +1063,9 @@ export default function EmployeeManagement() {
     setForm((current) => ({
       ...current,
       userId,
+      createAccountOnEdit: false,
+      accountUsername: account?.username || '',
+      accountPassword: '',
       employeeCode: current.employeeCode || account?.employeeInfo?.employeeId || '',
       fullName: account?.profile?.fullName || current.fullName,
       phone: account?.profile?.phone || current.phone,
@@ -2250,8 +2297,7 @@ export default function EmployeeManagement() {
 
                   <label>
                     Ngày vào làm việc
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={form.startDate}
                       onChange={(e) => setForm({ ...form, startDate: e.target.value })}
                     />

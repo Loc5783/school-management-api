@@ -42,6 +42,10 @@ export const getSuperAdminSchools = (params = {}) =>
   api.get('/multi-school/schools', { params, headers: superAdminHeaders() });
 export const checkSuperAdminAccountAvailability = (params = {}) =>
   api.get('/multi-school/accounts/check-availability', { params, headers: superAdminHeaders() });
+export const getSuperAdminDuplicateAccounts = () =>
+  api.get('/multi-school/accounts/duplicates', { headers: superAdminHeaders() });
+export const separateSuperAdminDuplicateAccounts = (data = { dryRun: false }) =>
+  api.post('/multi-school/accounts/duplicates/separate', data, { headers: superAdminHeaders() });
 export const searchSuperAdminSchoolsLookup = (params = {}) =>
   api.get('/multi-school/schools/lookup', { params, headers: superAdminHeaders() });
 export const getSuperAdminGrowthReport = (range = '12m') =>

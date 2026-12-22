@@ -26,6 +26,11 @@ const {
   checkAccountIdentityConflict,
   suggestGloballyAvailableUsername
 } = require('../services/accountIdentityService');
+const {
+  validateStrictUsername,
+  checkStaffGlobalIdentityConflict,
+  checkStaffPhoneLiveAvailability
+} = require('../services/staffIdentityGuardService');
 const { assertPersonCodeAvailable, generateNextPersonCode } = require('../services/personCodeService');
 const {
   DEFAULT_PARENT_PASSWORD,
@@ -254,8 +259,9 @@ const getHrRoleAssignmentForbiddenMessage = (actor, role, requestedPosition = ''
 };
 
 const validateInternalAccount = ({ username, password, profile, role, position = '' }, actor, actorCampusCtx = null) => {
-  if (typeof username !== 'string' || !usernamePattern.test(username.trim())) return 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)';
-  const pwdCheck = validatePasswordPolicy(password, { username, email: profile?.email || '' });
+  const unameValid = validateStrictUsername(username);
+  if (!unameValid.valid) return unameValid.message;
+  const pwdCheck = validatePasswordPolicy(password, { username: unameValid.normalized, email: profile?.email || '' });
   if (!pwdCheck.isValid) return pwdCheck.message;
   const nameCheck = validateVietnamesePersonName(profile?.fullName, { fieldLabel: 'Họ và tên tài khoản' });
   if (!nameCheck.valid) return nameCheck.message;
@@ -1233,12 +1239,15 @@ const createInternalAccount = async (req, res) => {
       return res.status(400).json({ success: false, message: 'ID hồ sơ nhân sự liên kết không hợp lệ' });
     }
 
-    const normalizedUsername = normalizeLoginUsername(username);
+    const normalizedUsername = normalizeLoginUsername(username, { stripLeadingAt: true });
     const normalizedEmail = normalizeAccountEmail(profile.email);
-    const identityConflict = await checkAccountIdentityConflict({
+    const normalizedStaffPhone = String(profile.phone || '').trim();
+    const identityConflict = await checkStaffGlobalIdentityConflict({
       tenantFilter,
       username: normalizedUsername,
-      email: normalizedEmail
+      email: normalizedEmail,
+      staffPhone: normalizedStaffPhone,
+      excludeEmployeeId: existingEmployeeId || null
     });
     if (identityConflict.hasConflict) {
       return res.status(409).json({
@@ -1253,10 +1262,12 @@ const createInternalAccount = async (req, res) => {
     const txOpts = (session) => (session ? { session } : {});
     const { account, employee, linkedExisting } = await runLinkedAccountTransaction(async (session) => {
       // Kiểm tra lại lần 2 ngay bên trong Transaction để triệt tiêu race-condition khi nhiều quản trị tạo tài khoản đồng thời
-      const txIdentityConflict = await checkAccountIdentityConflict({
+      const txIdentityConflict = await checkStaffGlobalIdentityConflict({
         tenantFilter,
         username: normalizedUsername,
         email: normalizedEmail,
+        staffPhone: normalizedStaffPhone,
+        excludeEmployeeId: existingEmployeeId || null,
         session
       });
       if (txIdentityConflict.hasConflict) {
@@ -1493,7 +1504,10 @@ const createInternalAccount = async (req, res) => {
       message: linkedExisting
         ? 'Đã tạo tài khoản và gắn với hồ sơ nhân sự có sẵn (giữ nguyên mức lương & hợp đồng)'
         : 'Đã tạo tài khoản và khởi tạo hồ sơ nhân sự mới',
-      data: serializeInternalAccount(account, employee, '', req.tenant)
+      data: {
+        ...serializeInternalAccount(account, employee, '', req.tenant),
+        temporaryPassword: password
+      }
     });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
@@ -1613,8 +1627,11 @@ const updateInternalAccount = async (req, res) => {
     if (requestedUpdatePosition && !validPositionsByRole[effectiveCheckRole]?.includes(requestedUpdatePosition)) {
       return res.status(422).json({ success: false, message: 'Chức danh công việc không phù hợp với nhóm vai trò đã chọn' });
     }
-    if (username !== undefined && (typeof username !== 'string' || !usernamePattern.test(username.trim()))) {
-      return res.status(422).json({ success: false, message: 'Tên đăng nhập không hợp lệ' });
+    if (username !== undefined) {
+      const updUnameCheck = validateStrictUsername(username);
+      if (!updUnameCheck.valid) {
+        return res.status(422).json({ success: false, message: updUnameCheck.message });
+      }
     }
     if (password !== undefined) {
       const updPwdCheck = validatePasswordPolicy(password, {
@@ -1699,15 +1716,19 @@ const updateInternalAccount = async (req, res) => {
       return res.status(422).json({ success: false, message: 'Trạng thái tài khoản không hợp lệ' });
     }
 
-    const nextUsername = username === undefined ? account.username : normalizeLoginUsername(username);
+    const nextUsername = username === undefined ? account.username : normalizeLoginUsername(username, { stripLeadingAt: true });
     const nextEmail = profile.email === undefined
       ? normalizeAccountEmail(account.profile?.email)
       : normalizeAccountEmail(profile.email);
+    const nextStaffPhone = profile.phone === undefined
+      ? String(account.profile?.phone || '').trim()
+      : String(profile.phone || '').trim();
 
-    const preUpdateConflict = await checkAccountIdentityConflict({
+    const preUpdateConflict = await checkStaffGlobalIdentityConflict({
       tenantFilter,
-      username: nextUsername,
+      username: nextUsername !== account.username ? nextUsername : '',
       email: nextEmail,
+      staffPhone: nextStaffPhone,
       excludeUserId: account._id
     });
     if (preUpdateConflict.hasConflict) {
@@ -1868,16 +1889,21 @@ const updateInternalAccount = async (req, res) => {
         }
       }
 
-      // 6. Re-check username & email uniqueness within tenant inside transaction
-      const effectiveNextUsername = username === undefined ? target.username : normalizeLoginUsername(username);
+      // 6. Re-check username, email & staffPhone uniqueness globally inside transaction
+      const effectiveNextUsername = username === undefined ? target.username : normalizeLoginUsername(username, { stripLeadingAt: true });
       const effectiveNextEmail = profile.email === undefined
         ? normalizeAccountEmail(target.profile?.email)
         : normalizeAccountEmail(profile.email);
-      const txUpdateConflict = await checkAccountIdentityConflict({
+      const effectiveNextPhone = profile.phone === undefined
+        ? String(target.profile?.phone || '').trim()
+        : String(profile.phone || '').trim();
+      const txUpdateConflict = await checkStaffGlobalIdentityConflict({
         tenantFilter,
-        username: effectiveNextUsername,
+        username: effectiveNextUsername !== target.username ? effectiveNextUsername : '',
         email: effectiveNextEmail,
+        staffPhone: effectiveNextPhone,
         excludeUserId: target._id,
+        excludeEmployeeId: employee?._id || null,
         session
       });
       if (txUpdateConflict.hasConflict) {
@@ -2160,7 +2186,10 @@ const updateInternalAccount = async (req, res) => {
     return res.json({
       success: true,
       message: 'Đã cập nhật tài khoản',
-      data: serializeInternalAccount(updated.target, updated.employee, '', req.tenant)
+      data: {
+        ...serializeInternalAccount(updated.target, updated.employee, '', req.tenant),
+        ...(password ? { temporaryPassword: password } : {})
+      }
     });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
@@ -2786,21 +2815,43 @@ const reissueHandoverPassword = async (req, res) => {
         ? await Employee.findOne({ userId: target._id, ...tenantFilter }).select('employeeCode position campus').lean()
         : null;
 
+    const actorCampusCtx = getReqCampusContext(req);
     if (req.user?.role === 'hr') {
       if (target.role === 'parent') {
         return res.status(403).json({ success: false, message: 'Nhân sự (HR) không quản lý tài khoản Phụ huynh' });
       }
-      const targetDenied = checkManageInternalTarget(req.user, target, linkedEmployee);
+      const targetDenied = checkManageInternalTarget(req.user, target, linkedEmployee, actorCampusCtx, req.tenant);
       if (targetDenied) {
         return res.status(targetDenied.statusCode).json({ success: false, message: targetDenied.message });
       }
-    }
-
-    if (target.role === 'admin') {
-      return res.status(409).json({ success: false, message: 'Không thể cấp lại mật khẩu tài khoản Quản trị viên qua màn hình này' });
+    } else if (target.role === 'admin') {
+      const adminDenied = checkManageInternalTarget(req.user, target, linkedEmployee, actorCampusCtx, req.tenant);
+      if (adminDenied) {
+        return res.status(adminDenied.statusCode).json({ success: false, message: adminDenied.message });
+      }
     }
 
     const body = safeBodyOf(req);
+    if (typeof body.username === 'string' && body.username.trim() && body.username.trim() !== target.username) {
+      const reissueUnameCheck = validateStrictUsername(body.username);
+      if (!reissueUnameCheck.valid) {
+        return res.status(422).json({ success: false, message: reissueUnameCheck.message });
+      }
+      const unameDup = await checkStaffGlobalIdentityConflict({
+        tenantFilter,
+        username: reissueUnameCheck.normalized,
+        excludeUserId: target._id
+      });
+      if (unameDup.hasConflict) {
+        return res.status(409).json({
+          success: false,
+          code: unameDup.code,
+          field: unameDup.field,
+          message: unameDup.message
+        });
+      }
+      target.username = reissueUnameCheck.normalized;
+    }
     const requestedPassword = typeof body.password === 'string' ? body.password.trim() : '';
     const nextPlainPassword = requestedPassword || generateSecureTemporaryPassword(12);
     const reissuePwdCheck = validatePasswordPolicy(nextPlainPassword, {
@@ -2934,6 +2985,7 @@ const checkAccountAvailability = async (req, res) => {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
     const rawEmail = typeof req.query.email === 'string' ? req.query.email : '';
+    const rawPhone = typeof req.query.phone === 'string' ? req.query.phone : '';
     const rawEmployeeCode = typeof req.query.employeeCode === 'string' ? req.query.employeeCode.trim().slice(0, 40) : '';
     // Khi sửa hồ sơ nhân sự: bỏ qua chính hồ sơ đang sửa để không báo trùng với mã của chính mình.
     const excludeEmployeeId = typeof req.query.excludeEmployeeId === 'string' && mongoose.isValidObjectId(req.query.excludeEmployeeId)
@@ -2943,19 +2995,21 @@ const checkAccountAvailability = async (req, res) => {
       ? req.query.excludeId
       : null;
 
-    const cleanUsername = normalizeLoginUsername(rawUsername);
+    const cleanUsername = normalizeLoginUsername(rawUsername, { stripLeadingAt: true });
     const cleanEmail = normalizeAccountEmail(rawEmail);
+    const strictUname = cleanUsername ? validateStrictUsername(cleanUsername) : { valid: true, message: '' };
 
-    const usernameFormatValid = !cleanUsername || usernamePattern.test(cleanUsername);
+    const usernameFormatValid = !cleanUsername || strictUname.valid;
     const emailFormatValid = !cleanEmail || (cleanEmail.length <= 254 && emailPattern.test(cleanEmail));
 
-    const [usernameCheck, emailCheck, employeeCodeCheck] = await Promise.all([
+    const [usernameCheck, emailCheck, phoneCheck, employeeCodeCheck] = await Promise.all([
       cleanUsername && usernameFormatValid
-        ? checkAccountIdentityConflict({ tenantFilter, username: cleanUsername, excludeUserId: excludeId })
+        ? checkStaffGlobalIdentityConflict({ tenantFilter, username: cleanUsername, excludeUserId: excludeId, excludeEmployeeId })
         : Promise.resolve({ hasConflict: false, message: '' }),
       cleanEmail && emailFormatValid
-        ? checkAccountIdentityConflict({ tenantFilter, email: cleanEmail, excludeUserId: excludeId })
+        ? checkStaffGlobalIdentityConflict({ tenantFilter, email: cleanEmail, excludeUserId: excludeId, excludeEmployeeId })
         : Promise.resolve({ hasConflict: false, message: '' }),
+      checkStaffPhoneLiveAvailability({ rawPhone, tenantFilter, excludeUserId: excludeId, excludeEmployeeId }),
       checkEmployeeCodeAvailability(rawEmployeeCode, tenantFilter, excludeId, excludeEmployeeId)
     ]);
 
@@ -2976,7 +3030,7 @@ const checkAccountAvailability = async (req, res) => {
           message: !cleanUsername
             ? ''
             : !usernameFormatValid
-              ? 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới/ngang (3–50 ký tự)'
+              ? strictUname.message
               : usernameCheck.hasConflict
                 ? usernameCheck.message
                 : 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
@@ -2994,6 +3048,7 @@ const checkAccountAvailability = async (req, res) => {
                 ? emailCheck.message
                 : 'Email hợp lệ, có thể dùng để đăng nhập'
         },
+        phone: phoneCheck,
         employeeCode: employeeCodeCheck
       }
     });

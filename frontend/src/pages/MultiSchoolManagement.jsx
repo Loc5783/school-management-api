@@ -33,6 +33,7 @@ import {
   dispatchSuperAdminNotification
 } from '../api/multiSchool';
 import SuperAdminCampusQuotaPanel from '../components/SuperAdminCampusQuotaPanel';
+import CrossSchoolDuplicateBanner from '../components/multi-school/CrossSchoolDuplicateBanner';
 import { QuickCampusModal, QuickCreateSchoolModal } from '../modules/multi-school';
 import { getStoredSuperAdminUser, getStoredUser } from '../utils/storage';
 import './MultiSchoolManagement.css';
@@ -1887,6 +1888,18 @@ export default function MultiSchoolManagement() {
             </span>
           </div>
         )}
+
+        <CrossSchoolDuplicateBanner
+          refreshKey={schoolsPagination.total + schools.length}
+          onSeparated={() => void load()}
+          onOpenSchoolAccounts={(targetSchoolId) => {
+            const matched =
+              schools.find((s) => String(s._id) === String(targetSchoolId)) ||
+              topSchools.find((s) => String(s._id) === String(targetSchoolId)) ||
+              { _id: targetSchoolId };
+            setAccountModalSchool(matched);
+          }}
+        />
 
         <div className="page-content">
           {notice && (

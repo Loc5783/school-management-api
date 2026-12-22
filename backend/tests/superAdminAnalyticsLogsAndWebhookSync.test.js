@@ -97,10 +97,10 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
 
     // 4. Admin trường A tự tạo tài khoản Ban Giám đốc (principal), Giáo viên (teacher) và Đầu bếp (chef)
     const rolesToCreate = [
-      { username: 'giamdoc_a', role: 'principal', fullName: 'Trần Thị Giám Đốc' },
-      { username: 'giaovien_a', role: 'teacher', fullName: 'Nguyễn Thị Giáo Viên' },
-      { username: 'daubep_a', role: 'chef', fullName: 'Lê Văn Đầu Bếp' },
-      { username: 'ketoan_a', role: 'accountant', fullName: 'Phạm Thị Kế Toán' }
+      { username: 'giamdoc_a', role: 'principal', fullName: 'Trần Thị Giám Đốc', phone: '0912345671' },
+      { username: 'giaovien_a', role: 'teacher', fullName: 'Nguyễn Thị Giáo Viên', phone: '0912345672' },
+      { username: 'daubep_a', role: 'chef', fullName: 'Lê Văn Đầu Bếp', phone: '0912345673' },
+      { username: 'ketoan_a', role: 'accountant', fullName: 'Phạm Thị Kế Toán', phone: '0912345674' }
     ];
 
     const createdStaff = {};
@@ -112,7 +112,7 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
           username: item.username,
           password: 'Staff@12345',
           role: item.role,
-          profile: { fullName: item.fullName, phone: '0912345678' }
+          profile: { fullName: item.fullName, phone: item.phone }
         });
       expect(res.status).toBe(201);
       expect(res.body.data.role).toBe(item.role);

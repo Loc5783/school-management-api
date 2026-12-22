@@ -19,7 +19,8 @@ const Payroll = require('../models/zone2_hr/Payroll');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const { buildTenantFilter } = require('./tenantFilterService');
-const { checkAccountIdentityConflict } = require('./accountIdentityService');
+const { checkStaffGlobalIdentityConflict } = require('./staffIdentityGuardService');
+const { validateVietnamesePhoneStrict } = require('../utils/vietnamInputValidators');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const {
   getDepartmentLabel,
@@ -286,9 +287,13 @@ const updateMyPersonalProfile = async (req, payload = {}) => {
     throw httpError('Họ và tên hiển thị phải từ 2 đến 120 ký tự', 422);
   }
 
-  const cleanPhone = String(payload.phone || '').trim();
-  if (cleanPhone && !PHONE_REGEX.test(cleanPhone)) {
-    throw httpError('Số điện thoại liên hệ không hợp lệ (8–20 ký tự số)', 422);
+  let cleanPhone = String(payload.phone || '').trim();
+  if (cleanPhone) {
+    const selfPhoneCheck = validateVietnamesePhoneStrict(cleanPhone, { fieldLabel: 'Số điện thoại di động' });
+    if (!selfPhoneCheck.valid) {
+      throw httpError(selfPhoneCheck.message, 422);
+    }
+    cleanPhone = selfPhoneCheck.cleaned;
   }
 
   const cleanEmail = String(payload.email || '').trim().toLowerCase();
@@ -316,22 +321,24 @@ const updateMyPersonalProfile = async (req, payload = {}) => {
       throw httpError('Tài khoản không tồn tại hoặc đã tạm ngưng hoạt động', 403);
     }
 
-    if (cleanEmail) {
-      const selfEmailConflict = await checkAccountIdentityConflict({
-        tenantFilter,
-        email: cleanEmail,
-        excludeUserId: user._id,
-        session
-      });
-      if (selfEmailConflict.hasConflict) {
-        throw httpError(selfEmailConflict.message, 409);
-      }
-    }
-
     const employee =
       user.role !== 'parent'
         ? await Employee.findOne({ userId: user._id, ...tenantFilter }).session(session)
         : null;
+
+    if (cleanEmail || (user.role !== 'parent' && cleanPhone)) {
+      const selfIdentityConflict = await checkStaffGlobalIdentityConflict({
+        tenantFilter,
+        email: cleanEmail,
+        staffPhone: user.role !== 'parent' ? cleanPhone : '',
+        excludeUserId: user._id,
+        excludeEmployeeId: employee?._id || null,
+        session
+      });
+      if (selfIdentityConflict.hasConflict) {
+        throw httpError(selfIdentityConflict.message, 409);
+      }
+    }
 
     const canEditLegal = ['admin', 'hr'].includes(user.role);
 

@@ -96,7 +96,9 @@ const AuditLogSchema = new mongoose.Schema({
       'SUPPLEMENTARY_MORNING_CHECKIN_ON_PICKUP',
       'MENU_SELF_APPROVED_WITH_REASON',
       'PASSWORD_RESET_COMPLETED',
-      'ACCOUNT_2FA_UPDATED'
+      'ACCOUNT_2FA_UPDATED',
+      'USER_CREDENTIALS_UPDATED',
+      'CROSS_SCHOOL_USERNAME_SEPARATED'
     ],
     required: true
   },

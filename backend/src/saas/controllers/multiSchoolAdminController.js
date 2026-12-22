@@ -69,6 +69,15 @@ const {
   checkAccountIdentityConflict,
   suggestGloballyAvailableUsername
 } = require('../../services/accountIdentityService');
+const {
+  validateStrictUsername,
+  checkStaffGlobalIdentityConflict,
+  checkStaffPhoneLiveAvailability
+} = require('../../services/staffIdentityGuardService');
+const {
+  scanCrossSchoolAccountDuplicates,
+  separateCrossSchoolDuplicateUsernames
+} = require('../../services/crossSchoolDuplicateSeparationService');
 const { countActiveCampuses, isCampusActive } = require('../../services/campusLockService');
 const { validateLicenseExpiryAgainstStartDate } = require('../../services/tenantLicensePolicyService');
 const { normalizeVietnameseSchoolName } = require('../../utils/tenantNameNormalizer');
@@ -869,10 +878,11 @@ const createSchoolWithAdmin = async (req, res) => {
         message: 'Tên trường phải có từ 2 đến 160 ký tự'
       });
     }
-    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanAdminUser)) {
+    const adminUnameValid = validateStrictUsername(cleanAdminUser);
+    if (!adminUnameValid.valid) {
       return res.status(422).json({
         success: false,
-        message: 'Tên đăng nhập tài khoản Admin trường chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
+        message: `Tên đăng nhập tài khoản Admin trường: ${adminUnameValid.message}`
       });
     }
     const effectiveMinLen = Math.max(10, minPassLen);
@@ -1020,9 +1030,11 @@ const createSchoolWithAdmin = async (req, res) => {
     }
 
     const cleanAdminEmailPre = normalizeAccountEmail(adminEmail || cleanEmail || '');
-    const preCreateAdminConflict = await checkAccountIdentityConflict({
+    const cleanAdminPhonePre = adminPhoneCheck.cleaned || cleanPhone || '';
+    const preCreateAdminConflict = await checkStaffGlobalIdentityConflict({
       username: cleanAdminUser,
-      email: cleanAdminEmailPre
+      email: cleanAdminEmailPre,
+      staffPhone: cleanAdminPhonePre
     });
     if (preCreateAdminConflict.hasConflict) {
       return res.status(409).json({
@@ -1041,9 +1053,10 @@ const createSchoolWithAdmin = async (req, res) => {
       }
 
       const cleanAdminEmail = normalizeAccountEmail(adminEmail || cleanEmail || '');
-      const txAdminConflict = await checkAccountIdentityConflict({
+      const txAdminConflict = await checkStaffGlobalIdentityConflict({
         username: cleanAdminUser,
         email: cleanAdminEmail,
+        staffPhone: cleanAdminPhonePre,
         session
       });
       if (txAdminConflict.hasConflict) {
@@ -1374,12 +1387,13 @@ const updateSchoolAndAdmin = async (req, res) => {
 
       const cleanNextAdminUser = adminUsername != null ? String(adminUsername).trim() : '';
       const cleanNewPass = newAdminPassword != null ? String(newAdminPassword).trim() : '';
+      const effectiveAdminMinPass = Math.max(10, minPassLen);
 
-      if (cleanNextAdminUser && (cleanNextAdminUser.length < 3 || cleanNextAdminUser.length > 50 || /\s/.test(cleanNextAdminUser))) {
-        throw Object.assign(new Error('Tên đăng nhập Admin trường phải từ 3–50 ký tự và không chứa khoảng trắng'), { statusCode: 422 });
-      }
-      if (cleanNewPass && cleanNewPass.length < minPassLen) {
-        throw Object.assign(new Error(`Mật khẩu mới của Admin trường phải từ ${minPassLen} ký tự trở lên`), { statusCode: 422 });
+      if (cleanNextAdminUser) {
+        const nextAdmUnameValid = validateStrictUsername(cleanNextAdminUser);
+        if (!nextAdmUnameValid.valid) {
+          throw Object.assign(new Error(nextAdmUnameValid.message), { statusCode: 422, field: 'username' });
+        }
       }
 
       const desiredAdminEmailRaw = adminEmail !== undefined ? adminEmail : contactEmail;
@@ -1389,7 +1403,7 @@ const updateSchoolAndAdmin = async (req, res) => {
         const adminUser = await User.findOne({ tenantId: tenant._id, role: 'admin' }).sort({ createdAt: 1 }).session(session);
         if (adminUser) {
           if (cleanNextAdminUser && cleanNextAdminUser !== adminUser.username) {
-            const dup = await checkAccountIdentityConflict({
+            const dup = await checkStaffGlobalIdentityConflict({
               tenantFilter: { tenantId: tenant._id },
               username: cleanNextAdminUser,
               excludeUserId: adminUser._id,
@@ -1399,16 +1413,21 @@ const updateSchoolAndAdmin = async (req, res) => {
               throw Object.assign(new Error(dup.message), { statusCode: 409, code: dup.code, field: dup.field });
             }
             adminUser.username = cleanNextAdminUser;
+            adminUser.authVersion = (adminUser.authVersion || 0) + 1;
           }
           if (cleanAdminEmail !== null && (adminEmail !== undefined || !adminUser.profile?.email)) {
             if (cleanAdminEmail) {
-              const emailDup = await checkAccountIdentityConflict({
+              const emailDup = await checkStaffGlobalIdentityConflict({
                 tenantFilter: { tenantId: tenant._id },
                 email: cleanAdminEmail,
                 excludeUserId: adminUser._id,
                 session
               });
-              if (!emailDup.hasConflict) {
+              if (emailDup.hasConflict) {
+                if (adminEmail !== undefined) {
+                  throw Object.assign(new Error(emailDup.message), { statusCode: 409, code: emailDup.code, field: emailDup.field });
+                }
+              } else {
                 adminUser.profile.email = cleanAdminEmail;
               }
             }
@@ -1429,9 +1448,28 @@ const updateSchoolAndAdmin = async (req, res) => {
             if (!adminPhoneCheck.valid) {
               throw Object.assign(new Error(adminPhoneCheck.message), { statusCode: 422 });
             }
+            if (adminPhoneCheck.cleaned) {
+              const phoneDup = await checkStaffGlobalIdentityConflict({
+                tenantFilter: { tenantId: tenant._id },
+                staffPhone: adminPhoneCheck.cleaned,
+                excludeUserId: adminUser._id,
+                session
+              });
+              if (phoneDup.hasConflict) {
+                throw Object.assign(new Error(phoneDup.message), { statusCode: 409, code: phoneDup.code, field: phoneDup.field });
+              }
+            }
             adminUser.profile.phone = adminPhoneCheck.cleaned;
           }
           if (cleanNewPass) {
+            const updAdminPassPolicy = validatePasswordPolicy(cleanNewPass, {
+              username: adminUser.username,
+              email: adminUser.profile?.email || '',
+              minLength: effectiveAdminMinPass
+            });
+            if (!updAdminPassPolicy.isValid) {
+              throw Object.assign(new Error(updAdminPassPolicy.message), { statusCode: 422, field: 'password' });
+            }
             adminUser.passwordHash = await bcrypt.hash(cleanNewPass, BCRYPT_SALT_ROUNDS);
             adminUser.status = 'active';
             adminUser.authVersion = (adminUser.authVersion || 0) + 1;
@@ -1440,7 +1478,14 @@ const updateSchoolAndAdmin = async (req, res) => {
         } else if (cleanNewPass) {
           const defaultFallbackAdmin = `admin_${String(tenant.code || 'school').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
           const targetUsername = cleanNextAdminUser || (await suggestGloballyAvailableUsername(defaultFallbackAdmin, { session }));
-          const dup = await checkAccountIdentityConflict({ username: targetUsername, session });
+          const newAdmPassPolicy = validatePasswordPolicy(cleanNewPass, {
+            username: targetUsername,
+            minLength: effectiveAdminMinPass
+          });
+          if (!newAdmPassPolicy.isValid) {
+            throw Object.assign(new Error(newAdmPassPolicy.message), { statusCode: 422, field: 'password' });
+          }
+          const dup = await checkStaffGlobalIdentityConflict({ username: targetUsername, session });
           if (dup.hasConflict) {
             throw Object.assign(new Error(dup.message), { statusCode: 409, code: dup.code, field: dup.field });
           }
@@ -1724,6 +1769,8 @@ const checkPlatformAccountAvailabilityHandler = async (req, res) => {
   try {
     const rawUsername = typeof req.query?.username === 'string' ? req.query.username : '';
     const rawEmail = typeof req.query?.email === 'string' ? req.query.email : '';
+    const rawPhone = typeof req.query?.phone === 'string' ? req.query.phone : '';
+    const role = typeof req.query?.role === 'string' ? req.query.role.trim() : '';
     const excludeUserId =
       typeof req.query?.excludeUserId === 'string' && mongoose.isValidObjectId(req.query.excludeUserId)
         ? req.query.excludeUserId
@@ -1731,16 +1778,20 @@ const checkPlatformAccountAvailabilityHandler = async (req, res) => {
 
     const cleanUsername = normalizeLoginUsername(rawUsername, { stripLeadingAt: true });
     const cleanEmail = normalizeAccountEmail(rawEmail);
-    const usernameFormatValid = !cleanUsername || /^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername);
+    const strictUname = cleanUsername ? validateStrictUsername(cleanUsername) : { valid: true, message: '' };
+    const usernameFormatValid = !cleanUsername || strictUname.valid;
     const emailFormatValid = !cleanEmail || (cleanEmail.length <= 254 && EMAIL_PATTERN.test(cleanEmail));
 
-    const [uCheck, eCheck] = await Promise.all([
+    const [uCheck, eCheck, pCheck] = await Promise.all([
       cleanUsername && usernameFormatValid
-        ? checkAccountIdentityConflict({ username: cleanUsername, excludeUserId })
+        ? checkStaffGlobalIdentityConflict({ username: cleanUsername, excludeUserId })
         : Promise.resolve({ hasConflict: false, message: '' }),
       cleanEmail && emailFormatValid
-        ? checkAccountIdentityConflict({ email: cleanEmail, excludeUserId })
-        : Promise.resolve({ hasConflict: false, message: '' })
+        ? checkStaffGlobalIdentityConflict({ email: cleanEmail, excludeUserId })
+        : Promise.resolve({ hasConflict: false, message: '' }),
+      role === 'parent'
+        ? Promise.resolve({ value: rawPhone, checked: false, validFormat: true, available: true, message: '' })
+        : checkStaffPhoneLiveAvailability({ rawPhone, excludeUserId })
     ]);
 
     const suggestedUsername =
@@ -1760,7 +1811,7 @@ const checkPlatformAccountAvailabilityHandler = async (req, res) => {
           message: !cleanUsername
             ? ''
             : !usernameFormatValid
-              ? 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
+              ? strictUname.message
               : uCheck.hasConflict
                 ? uCheck.message
                 : 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
@@ -1777,11 +1828,57 @@ const checkPlatformAccountAvailabilityHandler = async (req, res) => {
               : eCheck.hasConflict
                 ? eCheck.message
                 : 'Email hợp lệ, chưa có trên hệ thống'
-        }
+        },
+        phone: pCheck
       }
     });
   } catch {
     return res.status(500).json({ success: false, message: 'Không thể kiểm tra trạng thái tài khoản' });
+  }
+};
+
+/**
+ * SuperAdmin quét toàn bộ hệ thống để phát hiện tài khoản/nhân sự đang bị trùng `username`, `email` hoặc `SĐT nhân sự` giữa các trường.
+ */
+const listCrossSchoolDuplicateAccountsHandler = async (_req, res) => {
+  try {
+    const report = await scanCrossSchoolAccountDuplicates();
+    return res.status(200).json({
+      success: true,
+      data: report
+    });
+  } catch (err) {
+    logUnexpectedControllerError('Lỗi quét tài khoản trùng liên trường:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Không thể quét danh sách tài khoản trùng giữa các trường'
+    });
+  }
+};
+
+/**
+ * SuperAdmin tách tự động các `username` bị trùng giữa các trường (`dryRun: true` để xem trước, `dryRun: false` để thực thi).
+ */
+const separateCrossSchoolDuplicateAccountsHandler = async (req, res) => {
+  try {
+    const dryRun = req.body?.dryRun !== false && req.body?.dryRun !== 'false';
+    const result = await separateCrossSchoolDuplicateUsernames({
+      dryRun,
+      actor: req.platformAdmin || null
+    });
+    return res.status(200).json({
+      success: true,
+      message: dryRun
+        ? `Chạy thử (dry-run): phát hiện ${result.counts.totalRenameProposals} tài khoản trùng tên đăng nhập cần tách.`
+        : `Đã tách thành công ${result.appliedCount} tài khoản trùng tên đăng nhập giữa các trường.`,
+      data: result
+    });
+  } catch (err) {
+    logUnexpectedControllerError('Lỗi tách tài khoản trùng liên trường:', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Không thể tách tài khoản trùng liên trường'
+    });
   }
 };
 
@@ -1961,5 +2058,7 @@ module.exports = {
   listSchoolAccountsHandler,
   createSchoolAccountHandler,
   updateSchoolAccountHandler,
-  checkPlatformAccountAvailabilityHandler
+  checkPlatformAccountAvailabilityHandler,
+  listCrossSchoolDuplicateAccountsHandler,
+  separateCrossSchoolDuplicateAccountsHandler
 };

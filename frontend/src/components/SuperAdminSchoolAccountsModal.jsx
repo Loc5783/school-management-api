@@ -10,6 +10,7 @@ import {
 } from '../api/multiSchool';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import { validateVietnamesePhoneClient } from '../utils/vietnameseSearch';
+import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
 
 const ROLE_META = [
   { key: 'all', label: 'Tất cả tài khoản', badgeClass: 'neutral' },
@@ -93,7 +94,8 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
   const [liveAvail, setLiveAvail] = useState({
     checking: false,
     username: { checked: false, available: true, message: '', suggestedUsername: '' },
-    email: { checked: false, available: true, message: '' }
+    email: { checked: false, available: true, message: '' },
+    phone: { checked: false, available: true, message: '' }
   });
   const formErrorRef = useRef(null);
 
@@ -158,7 +160,8 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     if (!formMode) return undefined;
     const rawU = String(form.username || '').trim();
     const rawE = String(form.email || '').trim().toLowerCase();
-    if (!rawU && !rawE) return undefined;
+    const rawP = String(form.phone || '').trim();
+    if (!rawU && !rawE && !rawP) return undefined;
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -166,6 +169,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       checkSuperAdminAccountAvailability({
         ...(rawU ? { username: rawU } : {}),
         ...(rawE ? { email: rawE } : {}),
+        ...(rawP ? { phone: rawP, role: form.role } : {}),
         ...(formMode === 'edit' && editingAcc?._id ? { excludeUserId: editingAcc._id } : {})
       })
         .then((res) => {
@@ -174,7 +178,8 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
           setLiveAvail({
             checking: false,
             username: d.username || { checked: false, available: true, message: '', suggestedUsername: '' },
-            email: d.email || { checked: false, available: true, message: '' }
+            email: d.email || { checked: false, available: true, message: '' },
+            phone: d.phone || { checked: false, available: true, message: '' }
           });
         })
         .catch(() => {
@@ -186,7 +191,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [formMode, form.username, form.email, editingAcc?._id]);
+  }, [formMode, form.username, form.email, form.phone, form.role, editingAcc?._id]);
 
   if (!schoolId) return null;
 
@@ -251,8 +256,8 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       showFormValidationError('Vui lòng nhập họ và tên người sử dụng.');
       return;
     }
-    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername)) {
-      showFormValidationError('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự, không khoảng trắng).');
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername) || /^[._-]|[._-]$|[._-]{2,}/.test(cleanUsername)) {
+      showFormValidationError('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự, không bắt đầu/kết thúc bằng ký tự đặc biệt).');
       return;
     }
     const phoneCheck = validateVietnamesePhoneClient(form.phone);
@@ -272,13 +277,19 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       showFormValidationError(liveAvail.email.message || 'Địa chỉ Email đã tồn tại trên hệ thống.');
       return;
     }
-    if (formMode === 'create' && cleanPass.length < 6) {
-      showFormValidationError('Mật khẩu khởi tạo bàn giao phải có tối thiểu 6 ký tự.');
+    if (form.phone.trim() && form.role !== 'parent' && liveAvail.phone?.checked && !liveAvail.phone.available) {
+      showFormValidationError(liveAvail.phone.message || 'Số điện thoại nhân sự đã tồn tại trên hệ thống.');
       return;
     }
-    if (formMode === 'edit' && cleanPass && cleanPass.length < 6) {
-      showFormValidationError('Mật khẩu mới phải có tối thiểu 6 ký tự (hoặc để trống nếu giữ nguyên).');
-      return;
+    if (formMode === 'create' || cleanPass) {
+      const pwdPolicy = validatePasswordPolicy(cleanPass, {
+        username: cleanUsername,
+        email: cleanEmail
+      });
+      if (!pwdPolicy.isValid) {
+        showFormValidationError(pwdPolicy.message);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -324,14 +335,14 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
           payload.password = cleanPass;
         }
         const res = await updateSuperAdminSchoolAccount(schoolId, editingAcc._id, payload);
-        if (cleanPass) {
+        if (cleanPass || cleanUsername !== editingAcc.username) {
           setHandover({
             schoolCode: schoolMeta?.code || school?.code,
             schoolName: schoolMeta?.name || school?.name,
             roleLabel,
             fullName: cleanFullName,
             username: cleanUsername,
-            password: cleanPass
+            password: cleanPass || '(Giữ nguyên mật khẩu hiện tại)'
           });
         }
         setNotice({ type: 'success', text: res.data?.message || `Đã cập nhật tài khoản @${cleanUsername}.` });
@@ -626,6 +637,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   />
+                  {form.phone.trim() && form.role !== 'parent' && liveAvail.phone?.checked && !liveAvail.phone.available && (
+                    <span className="sa-live-avail-hint is-error">
+                      ✗ {liveAvail.phone.message}
+                    </span>
+                  )}
                 </label>
               )}
 
@@ -638,6 +654,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   />
+                  {form.phone.trim() && form.role !== 'parent' && liveAvail.phone?.checked && !liveAvail.phone.available && (
+                    <span className="sa-live-avail-hint is-error">
+                      ✗ {liveAvail.phone.message}
+                    </span>
+                  )}
                 </label>
               )}
 
@@ -669,11 +690,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                     data-lpignore="true"
                     data-1p-ignore="true"
                     required={formMode === 'create'}
-                    minLength={formMode === 'create' || form.password ? 6 : 0}
+                    minLength={formMode === 'create' || form.password ? MIN_PASSWORD_LENGTH : 0}
                     placeholder={
                       formMode === 'create'
-                        ? 'Nhập từ 6 ký tự trở lên'
-                        : 'Để trống nếu không đặt lại mật khẩu'
+                        ? `Nhập tối thiểu ${MIN_PASSWORD_LENGTH} ký tự (không trùng tên TK)`
+                        : `Để trống nếu giữ nguyên, hoặc nhập >= ${MIN_PASSWORD_LENGTH} ký tự`
                     }
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}

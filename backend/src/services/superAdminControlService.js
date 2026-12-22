@@ -25,7 +25,10 @@ const {
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { evaluateSenderDomainDeliverability } = require('../utils/emailDeliverabilityPolicy');
 const { buildSchoolDisambiguationMap } = require('../utils/tenantNameNormalizer');
-const { checkAccountIdentityConflict } = require('./accountIdentityService');
+const {
+  validateStrictUsername,
+  checkStaffGlobalIdentityConflict
+} = require('./staffIdentityGuardService');
 const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
@@ -2815,11 +2818,9 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
   const cleanPhone = String(payload.profile?.phone ?? payload.phone ?? '').trim();
   const cleanEmail = String(payload.profile?.email ?? payload.email ?? '').trim().toLowerCase();
 
-  if (!USERNAME_REGEX.test(cleanUsername)) {
-    throw Object.assign(
-      new Error('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang/dưới (3–50 ký tự)'),
-      { statusCode: 422 }
-    );
+  const unameValid = validateStrictUsername(cleanUsername);
+  if (!unameValid.valid) {
+    throw Object.assign(new Error(unameValid.message), { statusCode: 422, field: 'username' });
   }
   const pwdCheck = validatePasswordPolicy(rawPassword, {
     username: cleanUsername,
@@ -2853,10 +2854,11 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
       throw Object.assign(new Error('Không tìm thấy đơn vị trường học'), { statusCode: 404 });
     }
 
-    const identityConflict = await checkAccountIdentityConflict({
+    const identityConflict = await checkStaffGlobalIdentityConflict({
       tenantFilter: { tenantId: tenant._id },
-      username: cleanUsername,
+      username: unameValid.normalized,
       email: cleanEmail,
+      staffPhone: cleanPhone,
       session
     });
     if (identityConflict.hasConflict) {
@@ -3007,15 +3009,13 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
     let bumpedAuth = false;
 
     if (payload.username != null) {
-      const nextUsername = String(payload.username).trim();
-      if (!USERNAME_REGEX.test(nextUsername)) {
-        throw Object.assign(
-          new Error('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang/dưới (3–50 ký tự)'),
-          { statusCode: 422 }
-        );
+      const unameValid = validateStrictUsername(payload.username);
+      if (!unameValid.valid) {
+        throw Object.assign(new Error(unameValid.message), { statusCode: 422, field: 'username' });
       }
+      const nextUsername = unameValid.normalized;
       if (nextUsername !== targetUser.username) {
-        const dup = await checkAccountIdentityConflict({
+        const dup = await checkStaffGlobalIdentityConflict({
           tenantFilter: { tenantId: tenant._id },
           username: nextUsername,
           excludeUserId: targetUser._id,
@@ -3049,6 +3049,21 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       if (!phoneCheck.valid) {
         throw Object.assign(new Error(phoneCheck.message), { statusCode: 422 });
       }
+      if (phoneCheck.cleaned && targetUser.role !== 'parent') {
+        const phoneConflict = await checkStaffGlobalIdentityConflict({
+          tenantFilter: { tenantId: tenant._id },
+          staffPhone: phoneCheck.cleaned,
+          excludeUserId: targetUser._id,
+          session
+        });
+        if (phoneConflict.hasConflict) {
+          throw Object.assign(new Error(phoneConflict.message), {
+            statusCode: 409,
+            code: phoneConflict.code,
+            field: phoneConflict.field
+          });
+        }
+      }
       targetUser.profile.phone = phoneCheck.cleaned;
     }
     if (nextEmail != null) {
@@ -3057,7 +3072,7 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
         throw Object.assign(new Error('Địa chỉ email không đúng định dạng'), { statusCode: 422 });
       }
       if (cleanMail && cleanMail !== String(targetUser.profile?.email || '').trim().toLowerCase()) {
-        const mailConflict = await checkAccountIdentityConflict({
+        const mailConflict = await checkStaffGlobalIdentityConflict({
           tenantFilter: { tenantId: tenant._id },
           email: cleanMail,
           excludeUserId: targetUser._id,
@@ -3125,15 +3140,27 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       }
     }
 
-    const rawNewPass = payload.password != null ? String(payload.password) : '';
+    const rawNewPass = payload.password != null ? String(payload.password).trim() : '';
     if (rawNewPass) {
-      if (rawNewPass.length < minPassLen || rawNewPass.length > 72) {
-        throw Object.assign(
-          new Error(`Mật khẩu mới phải từ ${minPassLen} đến 72 ký tự`),
-          { statusCode: 422 }
-        );
+      const resetPwdPolicy = validatePasswordPolicy(rawNewPass, {
+        username: targetUser.username,
+        email: targetUser.profile?.email || '',
+        minLength: minPassLen
+      });
+      if (!resetPwdPolicy.isValid) {
+        throw Object.assign(new Error(resetPwdPolicy.message), { statusCode: 422, field: 'password' });
       }
       targetUser.passwordHash = await hashPassword(rawNewPass);
+      targetUser.handoverSlip = {
+        issuedAt: new Date(),
+        issuedBy: null,
+        issuedByName: `SuperAdmin (@${actor?.username || 'superadmin'})`,
+        issueType: 'password_reset',
+        encryptedPassword: encryptHandoverPassword(tenant._id, rawNewPass),
+        deliveredAt: null,
+        deliveredByName: '',
+        passwordChangedByUser: false
+      };
       if (payload.status == null && targetUser.status !== 'active') {
         targetUser.status = 'active';
       }
@@ -3229,6 +3256,7 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
         status: targetUser.status,
         profile: targetUser.profile,
         employeeCode: linkedEmp?.employeeCode || targetUser.employeeInfo?.employeeId || '',
+        ...(rawNewPass ? { temporaryPassword: rawNewPass, mustChangePassword: true } : {}),
         lastLogin: targetUser.lastLogin || null
       }
     };

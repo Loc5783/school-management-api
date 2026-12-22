@@ -80,6 +80,7 @@ const EMPTY_AVAILABILITY_STATE = {
   checking: false,
   username: { checked: false, available: true, validFormat: true, message: '' },
   email: { checked: false, available: true, validFormat: true, message: '' },
+  phone: { checked: false, available: true, validFormat: true, message: '' },
   employeeCode: { checked: false, available: true, validFormat: true, message: '' }
 };
 
@@ -418,10 +419,11 @@ export default function AccountManagement() {
     if (!showModal) return undefined;
     const rawUser = form.username.trim().replace(/^@+/, '');
     const rawMail = form.email.trim().toLowerCase();
+    const rawPhone = form.phone.trim();
     const rawEmpCode =
       !editingAccount && form.sourceMode === 'create_new' ? form.employeeCode.trim().toUpperCase() : '';
 
-    if (!rawUser && !rawMail && !rawEmpCode) {
+    if (!rawUser && !rawMail && !rawPhone && !rawEmpCode) {
       const resetTimer = window.setTimeout(() => {
         setAvailability(EMPTY_AVAILABILITY_STATE);
       }, 0);
@@ -435,6 +437,7 @@ export default function AccountManagement() {
         const res = await checkAccountAvailability({
           ...(rawUser ? { username: rawUser } : {}),
           ...(rawMail ? { email: rawMail } : {}),
+          ...(rawPhone ? { phone: rawPhone } : {}),
           ...(rawEmpCode ? { employeeCode: rawEmpCode } : {}),
           ...(editingAccount?._id ? { excludeId: editingAccount._id } : {})
         });
@@ -458,6 +461,7 @@ export default function AccountManagement() {
               message: 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
             },
             email: payload.email || EMPTY_AVAILABILITY_STATE.email,
+            phone: payload.phone || EMPTY_AVAILABILITY_STATE.phone,
             employeeCode: payload.employeeCode || EMPTY_AVAILABILITY_STATE.employeeCode
           });
           return;
@@ -466,6 +470,7 @@ export default function AccountManagement() {
           checking: false,
           username: payload.username || EMPTY_AVAILABILITY_STATE.username,
           email: payload.email || EMPTY_AVAILABILITY_STATE.email,
+          phone: payload.phone || EMPTY_AVAILABILITY_STATE.phone,
           employeeCode: payload.employeeCode || EMPTY_AVAILABILITY_STATE.employeeCode
         });
       } catch {
@@ -475,7 +480,7 @@ export default function AccountManagement() {
     }, 320);
 
     return () => window.clearTimeout(debounceTimer);
-  }, [showModal, form.username, form.usernameManuallyEdited, form.email, form.employeeCode, form.sourceMode, editingAccount]);
+  }, [showModal, form.username, form.usernameManuallyEdited, form.email, form.phone, form.employeeCode, form.sourceMode, editingAccount]);
 
   useEffect(() => {
     if (!showModal) return undefined;
@@ -587,9 +592,28 @@ export default function AccountManagement() {
         return;
       }
     }
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername) || /^[._-]|[._-]$|[._-]{2,}/.test(cleanUsername)) {
+      setModalError('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự) và không bắt đầu/kết thúc bằng ký tự đặc biệt.');
+      usernameInputRef.current?.focus();
+      return;
+    }
+    if (form.password) {
+      const pwdPolicy = validatePasswordPolicy(form.password, {
+        username: cleanUsername,
+        email: cleanEmail
+      });
+      if (!pwdPolicy.isValid) {
+        setModalError(pwdPolicy.message);
+        return;
+      }
+    }
     if (availability.username.checked && !availability.username.available) {
       setModalError(availability.username.message || 'Tên tài khoản này đã tồn tại trên hệ thống.');
       usernameInputRef.current?.focus();
+      return;
+    }
+    if (cleanPhone && availability.phone?.checked && !availability.phone.available) {
+      setModalError(availability.phone.message || 'Số điện thoại nhân sự đã tồn tại trên hệ thống.');
       return;
     }
     if (cleanEmail && availability.email.checked && !availability.email.available) {
@@ -1369,11 +1393,27 @@ export default function AccountManagement() {
                       <input
                         type="tel"
                         autoComplete="off"
+                        className={
+                          form.phone.trim() && availability.phone?.checked
+                            ? availability.phone.available
+                              ? 'acc-input-valid'
+                              : 'acc-input-conflict'
+                            : ''
+                        }
                         value={form.phone}
-                        onChange={(e) => setForm((c) => ({ ...c, phone: e.target.value }))}
+                        onChange={(e) => {
+                          setForm((c) => ({ ...c, phone: e.target.value }));
+                          if (modalError) setModalError('');
+                        }}
                         placeholder="Ví dụ: 0912 345 678"
                         required={!editingAccount}
                       />
+                      {form.phone.trim() && availability.phone?.checked && !availability.phone.available && (
+                        <span className="acc-field-status error">
+                          <Icon name="alertCircle" size={14} />
+                          <span>{availability.phone.message}</span>
+                        </span>
+                      )}
                     </label>
 
                     <label>
@@ -1515,22 +1555,20 @@ export default function AccountManagement() {
                           maxLength="50"
                           required
                         />
-                        {!editingAccount && (
-                          <button
-                            type="button"
-                            className="password-field-btn"
-                            onClick={() =>
-                              setForm((c) => ({
-                                ...c,
-                                username: suggestUsernameFromFullName(c.fullName, c.position),
-                                usernameManuallyEdited: false
-                              }))
-                            }
-                            title="Gợi ý tự động theo họ tên & chức danh"
-                          >
-                            Gợi ý mã
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="password-field-btn"
+                          onClick={() =>
+                            setForm((c) => ({
+                              ...c,
+                              username: suggestUsernameFromFullName(c.fullName, c.position),
+                              usernameManuallyEdited: !editingAccount ? false : true
+                            }))
+                          }
+                          title="Gợi ý tự động theo họ tên & chức danh"
+                        >
+                          Gợi ý mã
+                        </button>
                       </div>
                       {form.username.trim() && (
                         availability.checking ? (

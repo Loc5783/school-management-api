@@ -67,7 +67,8 @@ export const AUDIT_ACTION_LABELS_VI = {
   MENU_SELF_APPROVED_WITH_REASON: 'Tự phê duyệt thực đơn tuần kèm giải trình trách nhiệm',
   PASSWORD_RESET_COMPLETED: 'Khôi phục mật khẩu qua mã xác nhận Email',
   ACCOUNT_2FA_UPDATED: 'Cập nhật cài đặt Xác thực 2 lớp (2FA) tài khoản',
-
+  USER_CREDENTIALS_UPDATED: 'Đổi tên đăng nhập / đặt lại mật khẩu tài khoản nhân sự',
+  CROSS_SCHOOL_USERNAME_SEPARATED: 'Tách tên đăng nhập trùng liên trường',
   // Tài chính, Kế toán, Cài đặt trường & Máy chấm công
   FEE_SCHEDULE_IMPORTED: 'Nhập biểu phí thu đầu năm / định kỳ từ Excel',
   TUITION_INVOICE_IMPORTED: 'Nhập danh sách hóa đơn học phí từ Excel',
