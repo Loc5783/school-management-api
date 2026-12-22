@@ -64,6 +64,10 @@ export const createSchoolWithAdmin = (data) => api.post('/multi-school/schools',
 export const updateSchoolAndAdmin = (id, data) => api.put(`/multi-school/schools/${id}`, data, { headers: superAdminHeaders() });
 export const toggleSuperAdminSchoolStatus = (id, data) =>
   api.patch(`/multi-school/schools/${id}/status`, data, { headers: superAdminHeaders() });
+export const previewSuperAdminSchoolPurge = (schoolIds = []) =>
+  api.post('/multi-school/schools/purge-preview', { schoolIds }, { headers: superAdminHeaders() });
+export const executeSuperAdminSchoolPurge = (data) =>
+  api.post('/multi-school/schools/purge', data, { headers: superAdminHeaders() });
 export const enterSchoolWorkspace = (id, data = {}) =>
   api.post(`/multi-school/schools/${id}/enter`, data, { headers: superAdminHeaders() });
 export const getSuperAdminSystemSettings = () => api.get('/multi-school/settings', { headers: superAdminHeaders() });

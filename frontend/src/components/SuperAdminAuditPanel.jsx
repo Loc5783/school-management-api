@@ -6,139 +6,13 @@ import {
   getSuperAdminSchoolLogs,
   searchSuperAdminSchoolsLookup
 } from '../api/multiSchool';
+import { LOG_TYPE_TITLES } from './multi-school/superAdminAuditConstants';
+import SuperAdminAuditTable from './multi-school/SuperAdminAuditTable';
 
-const PLATFORM_ACTION_LABELS = {
-  CREATE_SCHOOL_WITH_ADMIN: 'Khởi tạo trường học mới & Account Admin riêng',
-  UPDATE_SCHOOL_CONFIG: 'Cập nhật cấu hình / Phân hệ / Mật khẩu trường',
-  SUSPEND_SCHOOL: 'Tạm ngưng hoạt động trường học & thu hồi phiên',
-  REACTIVATE_SCHOOL: 'Kích hoạt mở lại hoạt động trường học',
-  ENTER_SCHOOL_WORKSPACE: 'Truy cập hỗ trợ kỹ thuật không gian trường',
-  UPDATE_GLOBAL_SYSTEM_SETTINGS: 'Cập nhật Cấu hình Nền tảng SaaS',
-  DISPATCH_SCHOOL_NOTIFICATION: 'Gửi thông báo hệ thống tới trường',
-  UPDATE_SUPERADMIN_CREDENTIALS: 'Đổi thông tin bảo mật SuperAdmin',
-  UPDATE_SUPERADMIN_PROFILE: 'Cập nhật hồ sơ cá nhân SuperAdmin',
-  ENABLE_SUPERADMIN_2FA: 'Bật xác thực bảo mật 2 lớp (2FA) SuperAdmin',
-  DISABLE_SUPERADMIN_2FA: 'Tắt xác thực bảo mật 2 lớp (2FA) SuperAdmin',
-  SEND_SUPERADMIN_2FA_EMAIL_OTP: 'Gửi mã OTP xác thực 2FA qua Email SuperAdmin',
-  TEST_SYSTEM_EMAIL_SMTP: 'Gửi thử Email kiểm tra kết nối SMTP hệ thống',
-  CREATE_TENANT: 'Tạo đơn vị trường (API Platform)',
-  UPDATE_TENANT_STATUS: 'Đổi trạng thái cấp phép trường'
-};
-
-const SCHOOL_ACTION_LABELS = {
-  SCHOOL_SYSTEM_SETTINGS_UPDATED: 'Cập nhật Cài đặt Vận hành Nhà trường',
-  CAMPUS_CONFIG_UPDATED: 'Cập nhật Thông tin Nhà trường',
-  SUSPEND_SCHOOL: 'Tạm ngưng hoạt động trường học & thu hồi phiên',
-  REACTIVATE_SCHOOL: 'Kích hoạt mở lại hoạt động trường học',
-  INTERNAL_ACCOUNT_CREATED: 'Tạo tài khoản nhân sự nội bộ (Giám đốc/GV/Bếp...)',
-  INTERNAL_ACCOUNT_UPDATED: 'Cập nhật tài khoản nhân sự nội bộ',
-  INTERNAL_ACCOUNT_ROLE_CHANGED: 'Đổi vai trò tài khoản nội bộ',
-  INTERNAL_ACCOUNT_DEACTIVATED: 'Thu hồi tài khoản nhân sự',
-  INTERNAL_ACCOUNT_SUSPENDED: 'Tạm ngưng tài khoản nhân sự',
-  INTERNAL_ACCOUNT_RESUMED: 'Mở lại tài khoản nhân sự',
-  INTERNAL_ACCOUNT_RESTORED: 'Khôi phục tài khoản nhân sự',
-  USER_STATUS_CHANGED: 'Cập nhật trạng thái tài khoản người dùng',
-  PARENT_ACCOUNT_CREATED: 'Kích hoạt tài khoản Phụ huynh',
-  PARENT_STUDENTS_LINKED: 'Liên kết con cho Phụ huynh',
-  PARENT_ACCOUNTS_AUTO_SYNCED: 'Đồng bộ tự động tài khoản Phụ huynh từ DS học sinh',
-  ACCOUNT_HANDOVER_PASSWORD_REISSUED: 'Cấp lại mật khẩu bàn giao tài khoản',
-  EMPLOYEE_CREATED: 'Tạo hồ sơ nhân sự mới',
-  EMPLOYEE_UPDATED: 'Cập nhật hồ sơ nhân sự',
-  EMPLOYEE_RESIGNED: 'Nhân sự nghỉ việc / Thu hồi TK',
-  SELF_PROFILE_UPDATED: 'Nhân sự tự cập nhật hồ sơ cá nhân',
-  REVEAL_SENSITIVE_HR_DATA: 'Tra cứu dữ liệu nhạy cảm hồ sơ nhân sự',
-  SUPERADMIN_CREATE_SCHOOL_ACCOUNT: 'SuperAdmin cấp tài khoản cho trường',
-  SUPERADMIN_UPDATE_SCHOOL_ACCOUNT: 'SuperAdmin cập nhật tài khoản trường',
-  TIMEKEEPING_DEVICE_MANAGED: 'Cấu hình máy chấm công / Cầu nối LAN',
-  BIOMETRIC_SYNC_EXECUTED: 'Đồng bộ khuôn mặt 2 chiều với máy chấm công',
-  CLASSROOM_STAFF_ASSIGNED: 'Phân công giáo viên phụ trách lớp',
-  STUDENT_CREATED: 'Tiếp nhận hồ sơ học sinh mới',
-  STUDENT_UPDATED: 'Cập nhật hồ sơ học sinh',
-  STUDENT_STATUS_CHANGED: 'Đổi trạng thái theo học của học sinh',
-  STUDENT_TRANSFERRED: 'Điều chuyển lớp học sinh',
-  STUDENT_PROFILE_CHANGE_REQUESTED: 'Phụ huynh gửi yêu cầu cập nhật hồ sơ học sinh',
-  STUDENT_PROFILE_CHANGE_APPROVED: 'Duyệt yêu cầu cập nhật hồ sơ học sinh',
-  STUDENT_PROFILE_CHANGE_REJECTED: 'Từ chối yêu cầu cập nhật hồ sơ học sinh',
-  TUITION_INVOICE_IMPORTED: 'Import / Phát hành hóa đơn học phí',
-  FEE_SCHEDULE_IMPORTED: 'Cập nhật biểu phí năm học',
-  RAW_ATTENDANCE_INGESTED: 'Tiếp nhận quẹt máy chấm công / điểm danh',
-  ATTENDANCE_RECALCULATED: 'Tính công tự động trong ngày',
-  MANUAL_CHECK_IN: 'Chấm công trực tiếp trên ứng dụng',
-  MANUAL_TIMEKEEPING_OVERRIDE: 'Điều chỉnh / ghi đè chấm công thủ công',
-  PROCESSED: 'Đồng bộ chấm công / điểm danh thành công',
-  RECEIVED_RAW: 'Đã nhận gói tin (Chờ ánh xạ mã người dùng)',
-  REJECTED: 'Từ chối gói tin Webhook',
-  IGNORED: 'Bỏ qua gói tin trùng lặp',
-  FAILED: 'Lỗi xử lý gói tin Webhook',
-  INTERNAL_ANNOUNCEMENT_SENT: 'Gửi thông báo nội bộ trong trường',
-  SUPERADMIN_SUPPORT_SESSION_STARTED: 'SuperAdmin mở phiên hỗ trợ kỹ thuật',
-  EMPLOYEE_LEAVE_CREATED: 'Nhân sự tạo đơn xin nghỉ phép',
-  EMPLOYEE_LEAVE_APPROVED: 'Duyệt đơn nghỉ phép nhân sự',
-  EMPLOYEE_LEAVE_REJECTED: 'Từ chối đơn nghỉ phép nhân sự',
-  ATTENDANCE_CORRECTION_CREATED: 'Gửi đơn giải trình / bù công',
-  ATTENDANCE_CORRECTION_APPROVED: 'Duyệt đơn bù công nhân sự',
-  ATTENDANCE_CORRECTION_REJECTED: 'Từ chối đơn bù công nhân sự',
-  SHIFT_ASSIGNED: 'Phân công ca làm / lịch trực',
-  CLASSROOM_CREATED: 'Tạo mới lớp học',
-  CLASSROOM_UPDATED: 'Cập nhật thông tin lớp học',
-  CLASSROOM_ARCHIVED: 'Lưu trữ / khóa lớp học',
-  STUDENT_BULK_IMPORTED: 'Nhập danh sách học sinh từ Excel',
-  TUITION_PAYMENT_RECORDED: 'Ghi nhận thu học phí',
-  ACCOUNTING_PERIOD_CLOSED: 'Khóa sổ kỳ kế toán',
-  PAYROLL_GENERATED: 'Lập bảng lương tháng',
-  PAYROLL_APPROVED: 'Phê duyệt bảng lương tháng',
-  MENU_PUBLISHED: 'Công bố thực đơn tuần',
-  FOOD_SAMPLE_LOGGED: 'Ghi nhận lưu mẫu thức ăn 24h',
-  DAILY_CARE_LOGGED: 'Cập nhật sổ chăm sóc bé hằng ngày',
-  PICKUP_QR_VERIFIED: 'Xác thực mã QR đón trả trẻ'
-};
-
-const LOG_TYPE_TITLES = {
-  school_audit: 'Nhật ký Nghiệp vụ từng trường',
-  webhook: 'Nhật ký Webhook Máy chấm công',
-  attendance_audit: 'Nhật ký Tính công & Ca làm',
-  platform: 'Nhật ký Cấp Hệ thống (SuperAdmin)'
-};
-
-const ACTOR_ROLE_LABELS = {
-  superadmin: 'Quản trị Tổng',
-  superadmin_support: 'SuperAdmin (Hỗ trợ kỹ thuật)',
-  admin: 'Admin trường',
-  principal: 'Ban Giám hiệu',
-  teacher: 'Giáo viên',
-  accountant: 'Kế toán',
-  hr: 'Nhân sự (HR)',
-  chef: 'Bếp ăn',
-  guard: 'Bảo vệ / Vận hành',
-  parent: 'Phụ huynh',
-  device_webhook: 'Máy chấm công (Webhook)',
-  system: 'Hệ thống tự động'
-};
-
-const vnDateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  hour: '2-digit',
-  minute: '2-digit',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour12: false
-});
-
-const formatDateTime = (val) => {
-  if (!val) return '—';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '—';
-  const parts = vnDateTimeFormatter.formatToParts(d);
-  const getPart = (type) => parts.find((p) => p.type === type)?.value || '';
-  const hh = getPart('hour');
-  const mi = getPart('minute');
-  const dd = getPart('day');
-  const mm = getPart('month');
-  const yyyy = getPart('year');
-  return `${hh}:${mi} ${dd}/${mm}/${yyyy}`;
-};
-
+/**
+ * Bảng Nhật ký Giám sát Đa tầng dành cho Quản trị Tổng (SuperAdmin),
+ * hiển thị đầy đủ Người thực hiện, Hành động, Thời gian chính xác & Địa chỉ IP.
+ */
 export default function SuperAdminAuditPanel({
   schools = [],
   totalSchoolsCount = 0,
@@ -160,31 +34,23 @@ export default function SuperAdminAuditPanel({
   const loadLogs = useCallback(async (targetPage = 1) => {
     setLoadingLogs(true);
     try {
-      if (logType === 'platform') {
-        const res = await getSuperAdminAuditLogs({
-          page: targetPage,
-          limit: 25,
-          action: actionFilter || undefined,
-          search: search.trim() || undefined,
-          fromDate: fromDate || undefined,
-          toDate: toDate || undefined
-        });
-        setLogs(res.data?.data || []);
-        setPagination(res.data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 });
-      } else {
-        const res = await getSuperAdminSchoolLogs({
-          page: targetPage,
-          limit: 25,
-          logType,
-          schoolId: selectedSchoolId !== 'all' ? selectedSchoolId : undefined,
-          action: actionFilter || undefined,
-          search: search.trim() || undefined,
-          fromDate: fromDate || undefined,
-          toDate: toDate || undefined
-        });
-        setLogs(res.data?.data || []);
-        setPagination(res.data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 });
-      }
+      const commonParams = {
+        page: targetPage,
+        limit: 25,
+        action: actionFilter || undefined,
+        search: search.trim() || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined
+      };
+      const res = logType === 'platform'
+        ? await getSuperAdminAuditLogs(commonParams)
+        : await getSuperAdminSchoolLogs({
+            ...commonParams,
+            logType,
+            schoolId: selectedSchoolId !== 'all' ? selectedSchoolId : undefined
+          });
+      setLogs(res.data?.data || []);
+      setPagination(res.data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 });
     } catch {
       setLogs([]);
     } finally {
@@ -214,7 +80,6 @@ export default function SuperAdminAuditPanel({
     };
   }, [schoolLookupQuery]);
 
-  // Giữ lại trường đang được chọn trong danh sách <select> để dropdown không nhảy sai về "Tất cả" khi gõ tìm kiếm (N-04)
   const selectableSchools = useMemo(() => {
     const base = lookupSchools.length > 0 ? lookupSchools : schools;
     if (selectedSchoolId === 'all') return base;
@@ -225,61 +90,40 @@ export default function SuperAdminAuditPanel({
 
   return (
     <div>
-      {/* TRÌNH XEM NHẬT KÝ HOẠT ĐỘNG TỪNG TRƯỜNG & HỆ THỐNG */}
       <section className="content-card student-list-card" style={{ marginBottom: 20 }}>
         <div className="list-toolbar">
           <div>
             <p className="card-kicker">TRUNG TÂM GIÁM SÁT NHẬT KÝ ĐA TẦNG (NHẬT KÝ TRƯỜNG &amp; HỆ THỐNG)</p>
             <h2>{LOG_TYPE_TITLES[logType] || 'Nhật ký hoạt động'} ({pagination.total} bản ghi)</h2>
             <p>
-              Chọn từng trường cụ thể và khoảng ngày để tra cứu nhật ký cấp phát tài khoản nhân sự, thao tác nghiệp vụ hoặc lịch sử gói tin máy chấm công đẩy về.
+              Lưu vết bất biến ai đã thực hiện thao tác gì, vào thời điểm nào và từ địa chỉ IP nào (kể cả lịch sử dọn dữ liệu, xóa trắng hoặc xóa vĩnh viễn trường).
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => loadLogs(pagination.page)}
-              disabled={loadingLogs}
-            >
+            <button type="button" className="button button-secondary" onClick={() => loadLogs(pagination.page)} disabled={loadingLogs}>
               <Icon name="refresh" size={15} /> Làm mới
             </button>
           </div>
         </div>
 
-        {/* BỘ CHUYỂN LOẠI NHẬT KÝ */}
         <div className="superadmin-report-tabs" style={{ padding: '0 22px 14px', margin: '0 0 14px' }}>
-          <button
-            type="button"
-            className={`superadmin-report-tab ${logType === 'school_audit' ? 'active' : ''}`}
-            onClick={() => { setLogType('school_audit'); setActionFilter(''); }}
-          >
-            Nhật ký Nghiệp vụ từng trường
-          </button>
-          <button
-            type="button"
-            className={`superadmin-report-tab ${logType === 'webhook' ? 'active' : ''}`}
-            onClick={() => { setLogType('webhook'); setActionFilter(''); }}
-          >
-            Nhật ký Webhook Máy chấm công
-          </button>
-          <button
-            type="button"
-            className={`superadmin-report-tab ${logType === 'attendance_audit' ? 'active' : ''}`}
-            onClick={() => { setLogType('attendance_audit'); setActionFilter(''); }}
-          >
-            Nhật ký Tính công & Ca làm
-          </button>
-          <button
-            type="button"
-            className={`superadmin-report-tab ${logType === 'platform' ? 'active' : ''}`}
-            onClick={() => { setLogType('platform'); setActionFilter(''); }}
-          >
-            Nhật ký Cấp Hệ thống (SuperAdmin)
-          </button>
+          {[
+            ['school_audit', 'Nhật ký Nghiệp vụ từng trường'],
+            ['webhook', 'Nhật ký Webhook Máy chấm công'],
+            ['attendance_audit', 'Nhật ký Tính công & Ca làm'],
+            ['platform', 'Nhật ký Cấp Hệ thống (SuperAdmin)']
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`superadmin-report-tab ${logType === key ? 'active' : ''}`}
+              onClick={() => { setLogType(key); setActionFilter(''); }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* THANH BỘ LỌC THEO TRƯỜNG HỌC + KHOẢNG NGÀY + TỪ KHÓA */}
         <div className="student-filters" style={{ padding: '0 22px 16px', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           {logType !== 'platform' && (
             <>
@@ -308,34 +152,16 @@ export default function SuperAdminAuditPanel({
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
             <span>Từ ngày</span>
-            <DatePickerInput
-              aria-label="Từ ngày"
-              value={fromDate}
-              max={toDate || undefined}
-              onChange={(e) => setFromDate(e.target.value)}
-            />
+            <DatePickerInput aria-label="Từ ngày" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} />
           </label>
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
             <span>Đến ngày</span>
-            <DatePickerInput
-              aria-label="Đến ngày"
-              value={toDate}
-              min={fromDate || undefined}
-              onChange={(e) => setToDate(e.target.value)}
-            />
+            <DatePickerInput aria-label="Đến ngày" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} />
           </label>
 
           {(fromDate || toDate) && (
-            <button
-              type="button"
-              className="button button-secondary"
-              style={{ padding: '7px 11px', fontSize: 12 }}
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-              }}
-            >
+            <button type="button" className="button button-secondary" style={{ padding: '7px 11px', fontSize: 12 }} onClick={() => { setFromDate(''); setToDate(''); }}>
               Xóa lọc ngày
             </button>
           )}
@@ -347,18 +173,16 @@ export default function SuperAdminAuditPanel({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 logType === 'webhook'
-                  ? 'Tìm theo mã học sinh, mã nhân viên, tên thiết bị, ghi chú...'
-                  : 'Tìm theo người thực hiện, mã trường, hành động...'
+                  ? 'Tìm theo mã học sinh, mã nhân viên, tên thiết bị...'
+                  : logType === 'platform'
+                    ? 'Tìm theo người làm, địa chỉ IP, mã trường, lý do...'
+                    : 'Tìm theo người thực hiện, mã trường, hành động...'
               }
             />
           </label>
 
           {logType === 'webhook' && (
-            <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}
-            >
+            <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}>
               <option value="">Mọi trạng thái xử lý</option>
               <option value="PROCESSED">Đã đồng bộ thành công (PROCESSED)</option>
               <option value="RECEIVED_RAW">Chưa ánh xạ mã ID (RECEIVED_RAW)</option>
@@ -367,22 +191,21 @@ export default function SuperAdminAuditPanel({
           )}
 
           {logType === 'platform' && (
-            <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}
-            >
+            <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}>
               <option value="">Tất cả thao tác SuperAdmin</option>
+              <option value="CLEAN_SCHOOL_TRANSACTIONS">Dọn dữ liệu phát sinh trường</option>
+              <option value="WIPE_SCHOOL_BLANK">Xóa trắng toàn bộ dữ liệu trường</option>
+              <option value="DELETE_SCHOOL_PERMANENTLY">Xóa vĩnh viễn Trường học</option>
               <option value="CREATE_SCHOOL_WITH_ADMIN">Khởi tạo trường mới</option>
               <option value="UPDATE_SCHOOL_CONFIG">Cập nhật cấu hình / Mật khẩu trường</option>
               <option value="SUSPEND_SCHOOL">Tạm ngưng trường học</option>
               <option value="REACTIVATE_SCHOOL">Kích hoạt mở lại trường</option>
+              <option value="SEPARATE_CROSS_SCHOOL_DUPLICATE_ACCOUNTS">Tách tài khoản trùng liên trường</option>
               <option value="ENTER_SCHOOL_WORKSPACE">Truy cập điều hành trường</option>
               <option value="UPDATE_GLOBAL_SYSTEM_SETTINGS">Cập nhật Cấu hình chung</option>
               <option value="UPDATE_SUPERADMIN_PROFILE">Cập nhật hồ sơ SuperAdmin</option>
               <option value="ENABLE_SUPERADMIN_2FA">Bật bảo mật 2 lớp (2FA)</option>
               <option value="DISABLE_SUPERADMIN_2FA">Tắt bảo mật 2 lớp (2FA)</option>
-              <option value="TEST_SYSTEM_EMAIL_SMTP">Kiểm tra gửi Email SMTP</option>
             </select>
           )}
         </div>
@@ -390,93 +213,7 @@ export default function SuperAdminAuditPanel({
         {loadingLogs ? (
           <div className="inline-loader">Đang tải dữ liệu nhật ký...</div>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table sa-clean-table">
-              <thead>
-                <tr>
-                  <th>Thời gian</th>
-                  {logType !== 'platform' && <th>Trường học</th>}
-                  <th>Nguồn / Người thực hiện</th>
-                  <th>Sự kiện / Hành động</th>
-                  <th>Chi tiết ghi nhận</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.length === 0 ? (
-                  <tr>
-                    <td colSpan={logType === 'platform' ? 4 : 5} style={{ textAlign: 'center', color: '#64748b', padding: '30px 0' }}>
-                      Chưa có bản ghi nhật ký nào khớp điều kiện lọc hiện tại.
-                    </td>
-                  </tr>
-                ) : logType === 'platform' ? (
-                  logs.map((log) => (
-                    <tr key={log._id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>{formatDateTime(log.createdAt || log.occurredAt)}</td>
-                      <td><strong>@{log.actorUsername}</strong></td>
-                      <td><strong>{PLATFORM_ACTION_LABELS[log.action] || SCHOOL_ACTION_LABELS[log.action] || log.action}</strong></td>
-                      <td style={{ fontSize: 12.5, color: '#475569' }}>
-                        <div>
-                          {[
-                            log.details?.code ? `Mã trường: ${log.details.code}` : '',
-                            log.details?.name ? log.details.name : '',
-                            log.details?.adminUsername ? `Admin trường: @${log.details.adminUsername}` : '',
-                            log.details?.asSchoolAdmin ? `Phiên hỗ trợ: @${log.details.asSchoolAdmin}` : '',
-                            log.details?.reason ? `Lý do: ${log.details.reason}` : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                        {Array.isArray(log.details?.changes) && log.details.changes.length > 0 && (
-                          <div style={{ marginTop: 4, fontSize: 12, color: '#1B6B32', fontWeight: 600 }}>
-                            {log.details.changes
-                              .map((c) => `${c.label || c.field}: ${c.before ?? '—'} → ${c.after ?? '—'}`)
-                              .join(' · ')}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  logs.map((log) => (
-                    <tr key={log._id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>{formatDateTime(log.occurredAt || log.createdAt)}</td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <strong style={{ color: '#1B6B32' }}>{log.schoolCode}</strong>
-                        {log.schoolName && <small>{log.schoolName}</small>}
-                      </td>
-                      <td>
-                        <strong>{log.logType === 'webhook' ? log.actorUsername : `@${log.actorUsername}`}</strong>
-                        {log.actorRole && <small>{ACTOR_ROLE_LABELS[log.actorRole] || log.actorRole}</small>}
-                      </td>
-                      <td>
-                        <span
-                          className={`student-status ${
-                            log.action === 'FAILED'
-                              ? 'withdrawn'
-                              : log.action === 'RECEIVED_RAW'
-                                ? 'temporarily_absent'
-                                : 'enrolled'
-                          }`}
-                        >
-                          {SCHOOL_ACTION_LABELS[log.action] || PLATFORM_ACTION_LABELS[log.action] || log.action}
-                        </span>
-                      </td>
-                      <td style={{ fontSize: 12.5, color: '#334155' }}>
-                        {log.personCode && (
-                          <div>
-                            Mã quẹt: <strong>{log.personCode}</strong>
-                            {log.personName ? ` (${log.personName})` : ''}
-                            {log.verifyMode ? ` · ${log.verifyMode}` : ''}
-                          </div>
-                        )}
-                        <div>{log.summary}</div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <SuperAdminAuditTable logType={logType} logs={logs} />
         )}
 
         {pagination.totalPages > 1 && (
@@ -485,20 +222,10 @@ export default function SuperAdminAuditPanel({
               Trang {pagination.page} / {pagination.totalPages} ({pagination.total} bản ghi)
             </small>
             <div className="classroom-actions">
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={pagination.page <= 1 || loadingLogs}
-                onClick={() => loadLogs(pagination.page - 1)}
-              >
+              <button type="button" className="button button-secondary" disabled={pagination.page <= 1 || loadingLogs} onClick={() => loadLogs(pagination.page - 1)}>
                 ← Trang trước
               </button>
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={pagination.page >= pagination.totalPages || loadingLogs}
-                onClick={() => loadLogs(pagination.page + 1)}
-              >
+              <button type="button" className="button button-secondary" disabled={pagination.page >= pagination.totalPages || loadingLogs} onClick={() => loadLogs(pagination.page + 1)}>
                 Trang sau →
               </button>
             </div>

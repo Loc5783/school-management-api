@@ -7,6 +7,11 @@ const {
   requirePlatformRole
 } = require('../middlewares/platformAuthMiddleware');
 const { authLimiter } = require('../middlewares/rateLimiterMiddleware');
+const { platformAuditContextMiddleware } = require('../../utils/platformAuditContext');
+const {
+  previewSchoolPurgeHandler,
+  executeSchoolPurgeHandler
+} = require('../controllers/superAdminSchoolPurgeController');
 const {
   getPublicSystemMeta,
   loginSuperAdmin,
@@ -67,6 +72,8 @@ const {
   autoGeneratePlatformMenuTemplateHandler
 } = require('../controllers/platformNutritionController');
 
+router.use(platformAuditContextMiddleware);
+
 router.get('/public-meta', getPublicSystemMeta);
 router.post('/login', authLimiter, loginSuperAdmin);
 router.post('/mfa/send-email', authLimiter, sendLoginMfaEmailCodeHandler);
@@ -98,6 +105,10 @@ router.post('/schools/:id/campuses', requirePlatformRole(['platform_lead']), cre
 router.put('/schools/:id/campuses/:campusId', requirePlatformRole(['platform_lead']), updateSchoolCampusBySuperAdmin);
 router.delete('/schools/:id/campuses/:campusId', requirePlatformRole(['platform_lead']), deleteSchoolCampusBySuperAdmin);
 router.patch('/schools/:id/campuses/:campusId/lock', requirePlatformRole(['platform_lead']), setSchoolCampusLockBySuperAdmin);
+router.post('/schools/purge-preview', requirePlatformRole(['platform_lead']), previewSchoolPurgeHandler);
+router.post('/schools/purge', requirePlatformRole(['platform_lead']), executeSchoolPurgeHandler);
+router.get('/schools/:id/purge-preview', requirePlatformRole(['platform_lead']), previewSchoolPurgeHandler);
+router.delete('/schools/:id', requirePlatformRole(['platform_lead']), executeSchoolPurgeHandler);
 router.post('/schools', requirePlatformRole(['platform_lead']), createSchoolWithAdmin);
 router.put('/schools/:id', requirePlatformRole(['platform_lead']), updateSchoolAndAdmin);
 router.patch('/schools/:id/status', requirePlatformRole(['platform_lead']), toggleSchoolStatusHandler);

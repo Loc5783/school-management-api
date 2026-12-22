@@ -2272,10 +2272,13 @@ const listPlatformAuditLogs = async (query = {}) => {
     if (vnPattern) {
       filter.$or = [
         { actorUsername: { $regex: vnPattern, $options: 'i' } },
+        { actorFullName: { $regex: vnPattern, $options: 'i' } },
+        { ipAddress: { $regex: vnPattern, $options: 'i' } },
         { action: { $regex: vnPattern, $options: 'i' } },
         { targetId: { $regex: vnPattern, $options: 'i' } },
         { 'details.code': { $regex: vnPattern, $options: 'i' } },
-        { 'details.name': { $regex: vnPattern, $options: 'i' } }
+        { 'details.name': { $regex: vnPattern, $options: 'i' } },
+        { 'details.reason': { $regex: vnPattern, $options: 'i' } }
       ];
     }
   }

@@ -11,6 +11,7 @@ const {
 } = require('../middlewares/securityAndErrorMiddleware');
 const responseCompressionMiddleware = require('../middlewares/responseCompressionMiddleware');
 const { apiGeneralLimiter } = require('./middlewares/rateLimiterMiddleware');
+const { platformAuditContextMiddleware } = require('../utils/platformAuditContext');
 const { tenantFeatureGate } = require('./middlewares/tenantFeatureGateMiddleware');
 const schoolAuthRoutes = require('./routes/schoolAuthRoutes');
 const platformAuthRoutes = require('./routes/platformAuthRoutes');
@@ -103,6 +104,7 @@ const assembleSaasApp = (options = {}) => {
   app.use(express.json({ limit: '35mb' }));
   app.use(express.urlencoded({ extended: true, limit: '35mb' }));
   app.use(requestPayloadSanitizer);
+  app.use(platformAuditContextMiddleware);
   app.use('/api', apiGeneralLimiter);
 
   app.use('/api/v1/webhooks/timekeeping', timekeepingWebhookRoutes);

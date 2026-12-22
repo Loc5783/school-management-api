@@ -34,6 +34,7 @@ import {
 } from '../api/multiSchool';
 import SuperAdminCampusQuotaPanel from '../components/SuperAdminCampusQuotaPanel';
 import CrossSchoolDuplicateBanner from '../components/multi-school/CrossSchoolDuplicateBanner';
+import SuperAdminSchoolPurgeModal from '../components/multi-school/SuperAdminSchoolPurgeModal';
 import { QuickCampusModal, QuickCreateSchoolModal } from '../modules/multi-school';
 import { getStoredSuperAdminUser, getStoredUser } from '../utils/storage';
 import './MultiSchoolManagement.css';
@@ -490,6 +491,11 @@ export default function MultiSchoolManagement() {
   // Modal Mở nhanh Phân hiệu 1 bước & cờ chuyển đổi Tạo trường nhanh / nâng cao
   const [quickCampusSchool, setQuickCampusSchool] = useState(null);
   const [createAdvancedMode, setCreateAdvancedMode] = useState(false);
+  const [purgeModalState, setPurgeModalState] = useState({
+    open: false,
+    initialSchool: null,
+    multiMode: false
+  });
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2404,6 +2410,14 @@ export default function MultiSchoolManagement() {
                                 >
                                   {s.status === 'active' ? 'Tạm ngưng' : 'Kích hoạt lại'}
                                 </button>
+                                <button
+                                  type="button"
+                                  className="button button-danger"
+                                  title="Dọn dữ liệu chạy thử, xóa trắng dữ liệu trường hoặc xóa vĩnh viễn trường"
+                                  onClick={() => setPurgeModalState({ open: true, initialSchool: s, multiMode: false })}
+                                >
+                                  <Icon name="trash" size={13} /> Dọn / Xóa
+                                </button>
                                 {s.status === 'active' && (
                                   <button
                                     type="button"
@@ -2500,6 +2514,14 @@ export default function MultiSchoolManagement() {
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      onClick={() => setPurgeModalState({ open: true, initialSchool: null, multiMode: true })}
+                      title="Dọn dữ liệu chạy thử hoặc xóa trắng cùng lúc một hay nhiều trường học (có cảnh báo & ghi nhật ký IP)"
+                    >
+                      <Icon name="eraser" size={15} /> Dọn / Xóa trắng các trường
+                    </button>
                     <button type="button" className="button button-primary" onClick={openCreateModal}>
                       + Khởi tạo trường mới
                     </button>
@@ -2774,6 +2796,14 @@ export default function MultiSchoolManagement() {
                                   </button>
                                   <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(s)}>
                                     Gửi TB
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-danger"
+                                    title="Dọn dữ liệu phát sinh, xóa trắng dữ liệu trường hoặc xóa vĩnh viễn trường học"
+                                    onClick={() => setPurgeModalState({ open: true, initialSchool: s, multiMode: false })}
+                                  >
+                                    <Icon name="trash" size={13} /> Dọn / Xóa
                                   </button>
                                   {s.status === 'active' ? (
                                     <>
@@ -4285,6 +4315,17 @@ export default function MultiSchoolManagement() {
         </div>,
         document.body
       )}
+      <SuperAdminSchoolPurgeModal
+        open={purgeModalState.open}
+        initialSchool={purgeModalState.initialSchool}
+        multiMode={purgeModalState.multiMode}
+        schools={filteredSchools.length > 0 ? filteredSchools : schools}
+        onClose={() => setPurgeModalState({ open: false, initialSchool: null, multiMode: false })}
+        onCompleted={(msg) => {
+          setNotice({ type: 'success', text: msg });
+          void load();
+        }}
+      />
       <RoleFeatureGuideModal
         open={showGuideModal}
         onClose={() => setShowGuideModal(false)}
