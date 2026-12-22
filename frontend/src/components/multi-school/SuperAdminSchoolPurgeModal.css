@@ -1,0 +1,310 @@
+/**
+ * @fileoverview Stylesheet chuyên biệt cho Modal Dọn dữ liệu / Xóa trắng / Xóa vĩnh viễn trường của SuperAdmin.
+ * Đảm bảo bố cục gọn trong 1 khung nhìn 1440x900, phân cấp thị giác rõ ràng và tối ưu thao tác người dùng.
+ */
+
+.sa-purge-modal-card {
+  width: min(790px, calc(100vw - 28px)) !important;
+  max-width: 790px !important;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 22px 24px !important;
+  border-radius: 20px !important;
+  background: #FFFDF8 !important;
+  border: 1px solid #E5D9BC !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24) !important;
+}
+
+.sa-purge-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  margin-bottom: 14px !important;
+  border-bottom: 1px solid #EAE0C8;
+}
+
+.sa-purge-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px !important;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.04em;
+}
+
+.sa-purge-subtitle { margin: 4px 0 0; font-size: 13px; color: #475569; }
+
+/* Bộ chọn nhiều trường học (chế độ multiMode) */
+.sa-purge-multi-picker {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #E2D5B5;
+  background: #FAF5E8;
+}
+
+.sa-purge-multi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sa-purge-multi-list {
+  max-height: 124px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 7px;
+}
+
+.sa-purge-school-chip {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #1E293B !important;
+  cursor: pointer;
+}
+
+.sa-purge-school-chip input[type='checkbox'] {
+  width: 15px !important;
+  height: 15px !important;
+  margin: 0 !important;
+  flex-shrink: 0;
+}
+
+.sa-purge-school-chip.is-checked { border-color: #C2410C; background: #FFF7ED; }
+
+/* Lưới 3 chế độ nằm ngang cân đối */
+.sa-purge-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sa-purge-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1.5px solid #E2D8C0;
+  background: #FFFFFF;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.sa-purge-mode-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.sa-purge-mode-card:disabled { opacity: 0.48; cursor: not-allowed; background: #F8FAFC; }
+
+.sa-purge-mode-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+.sa-purge-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.8px;
+  font-weight: 800;
+}
+
+.sa-purge-radio-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #CBD5E1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sa-purge-radio-dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: transparent; }
+.sa-purge-mode-card.is-active .sa-purge-radio-dot::after { background: currentColor; }
+.sa-purge-mode-title { margin: 0; font-size: 13.5px; font-weight: 800; line-height: 1.3; color: #0F172A; }
+.sa-purge-mode-desc { margin: 0; font-size: 11.8px; line-height: 1.42; color: #475569; }
+
+.sa-purge-mode-keep {
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px dashed #E2E8F0;
+  font-size: 11.4px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #166534;
+}
+
+.sa-purge-mode-card.mode-DELETE_SCHOOL .sa-purge-mode-keep { color: #991B1B; }
+
+/* Khối thống kê quy mô dữ liệu chịu tác động */
+.sa-purge-impact-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+}
+
+.sa-purge-impact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.sa-purge-impact-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: #991B1B; }
+.sa-purge-audit-pill { font-size: 11.3px; font-weight: 700; color: #7F1D1D; background: #FEE2E2; padding: 3px 9px; border-radius: 999px; }
+.sa-purge-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+
+.sa-purge-stat-tile {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #FEE2E2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sa-purge-stat-tile small { font-size: 10.8px; font-weight: 700; color: #64748B; }
+.sa-purge-stat-tile strong { font-size: 13px; font-weight: 800; color: #0F172A; }
+.sa-purge-stat-tag { font-size: 10.8px; font-weight: 800; }
+.sa-purge-stat-tag.is-delete { color: #DC2626; }
+.sa-purge-stat-tag.is-keep { color: #15803D; }
+
+/* Khu vực Form xác thực 3 lớp */
+.sa-purge-form-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #FAF5E8;
+  border: 1px solid #E2D5B5;
+  display: grid;
+  gap: 12px;
+}
+
+.sa-purge-field {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  margin: 0 !important;
+}
+
+.sa-purge-field-label-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.sa-purge-field-title { font-size: 12.8px; font-weight: 700; color: #1E293B; }
+.sa-purge-reason-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+
+.sa-purge-reason-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid #D5C59E;
+  background: #FFFDF7;
+  color: #334155;
+  font-size: 11.2px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sa-purge-reason-chip:hover { border-color: #15803D; color: #15803D; }
+
+.sa-purge-field input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  height: 40px;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid #D6C8A5 !important;
+  background: #FFFFFF !important;
+  font-size: 13.5px !important;
+  color: #0F172A !important;
+}
+
+.sa-purge-field input:focus {
+  outline: none !important;
+  border-color: #B45309 !important;
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.12) !important;
+}
+
+.sa-purge-modal-card .sa-purge-field input.is-matched { border-color: #15803D !important; background: #F0FDF4 !important; }
+.sa-purge-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.sa-purge-code-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #FEE2E2;
+  color: #B91C1C;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.2px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sa-purge-pass-wrap { position: relative; display: flex; align-items: center; width: 100%; }
+.sa-purge-pass-wrap input { padding-right: 40px !important; }
+
+.sa-purge-eye-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #64748B;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sa-purge-eye-btn:hover { background: #F1F5F9; color: #0F172A; }
+
+.sa-purge-footer {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px !important;
+  padding-top: 14px;
+  border-top: 1px solid #EAE0C8;
+}
+
+.sa-purge-footer-note { font-size: 12px; color: #64748B; font-weight: 600; }
+
+@media (max-width: 720px) {
+  .sa-purge-mode-grid,
+  .sa-purge-grid-2 { grid-template-columns: 1fr; }
+  .sa-purge-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

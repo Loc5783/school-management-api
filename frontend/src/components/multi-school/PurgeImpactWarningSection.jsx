@@ -2,11 +2,10 @@ import Icon from '../Icon';
 import { PURGE_MODE_OPTIONS } from './superAdminAuditConstants';
 
 /**
- * Khối chọn nhiều trường, chọn chế độ Dọn/Xóa trắng/Xóa vĩnh viễn & Bảng cảnh báo quy mô bản ghi thực tế.
+ * Khối chọn nhiều trường, lưới 3 chế độ nằm ngang cân đối & 4 ô thống kê dữ liệu chịu tác động.
  */
 export default function PurgeImpactWarningSection({
   multiMode,
-  initialSchool,
   schools = [],
   selectedIds = [],
   effectiveMode,
@@ -17,18 +16,22 @@ export default function PurgeImpactWarningSection({
   onChangeMode
 }) {
   const counts = preview?.impactCounts || {};
+  const isCleanOnly = effectiveMode === 'CLEAN_TRANSACTIONS';
+  const isDeleteAll = effectiveMode === 'DELETE_SCHOOL';
 
   return (
     <>
-      {multiMode ? (
-        <div style={{ marginBottom: 14, padding: 12, borderRadius: 12, border: '1px solid #DFD3B6', background: '#FFFDF7' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-            <strong style={{ fontSize: 13.5 }}>Chọn trường cần dọn / xóa trắng ({selectedIds.length} đã chọn)</strong>
+      {multiMode && (
+        <div className="sa-purge-multi-picker">
+          <div className="sa-purge-multi-bar">
+            <strong style={{ fontSize: 13, color: '#0F172A' }}>
+              Chọn trường cần thực hiện ({selectedIds.length}/{schools.length} trường trên trang)
+            </strong>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="button button-secondary"
-                style={{ padding: '4px 10px', minHeight: 28, fontSize: 12 }}
+                style={{ padding: '4px 10px', minHeight: 28, fontSize: 11.8 }}
                 onClick={() => onSelectIds(schools.filter((s) => s.isDemoTenant).map((s) => String(s._id)))}
               >
                 Chọn trường Demo
@@ -36,39 +39,26 @@ export default function PurgeImpactWarningSection({
               <button
                 type="button"
                 className="button button-secondary"
-                style={{ padding: '4px 10px', minHeight: 28, fontSize: 12 }}
+                style={{ padding: '4px 10px', minHeight: 28, fontSize: 11.8 }}
                 onClick={() => onSelectIds(schools.map((s) => String(s._id)))}
               >
-                Chọn tất cả trang này ({schools.length})
+                Chọn tất cả ({schools.length})
               </button>
               <button
                 type="button"
                 className="button button-secondary"
-                style={{ padding: '4px 10px', minHeight: 28, fontSize: 12 }}
+                style={{ padding: '4px 10px', minHeight: 28, fontSize: 11.8 }}
                 onClick={() => onSelectIds([])}
               >
                 Bỏ chọn
               </button>
             </div>
           </div>
-          <div style={{ maxHeight: 145, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 6 }}>
+          <div className="sa-purge-multi-list">
             {schools.map((s) => {
               const checked = selectedIds.includes(String(s._id));
               return (
-                <label
-                  key={s._id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: checked ? '1.5px solid #C2410C' : '1px solid #E2E8F0',
-                    background: checked ? '#FFF7ED' : '#FFFFFF',
-                    fontSize: 12.5,
-                    cursor: 'pointer'
-                  }}
-                >
+                <label key={s._id} className={`sa-purge-school-chip ${checked ? 'is-checked' : ''}`}>
                   <input type="checkbox" checked={checked} onChange={() => onToggleSchoolId(s._id)} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     <strong>[{s.code}]</strong> {s.displayName || s.name}
@@ -78,66 +68,104 @@ export default function PurgeImpactWarningSection({
             })}
           </div>
         </div>
-      ) : initialSchool && (
-        <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 10, background: '#FAF3DF', border: '1px solid #DFD3B6', fontSize: 13 }}>
-          Đang thao tác trên trường: <strong>[{initialSchool.code}] {initialSchool.displayName || initialSchool.name}</strong>
-        </div>
       )}
 
-      <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
+      <div className="sa-purge-mode-grid" role="radiogroup" aria-label="Chế độ dọn dữ liệu hoặc xóa trường">
         {PURGE_MODE_OPTIONS.map((opt) => {
           const disabledOpt = opt.singleOnly && selectedIds.length > 1;
           const selected = effectiveMode === opt.key;
           return (
-            <label
+            <button
               key={opt.key}
-              style={{
-                display: 'block',
-                padding: '10px 13px',
-                borderRadius: 11,
-                border: selected ? `2px solid ${opt.tone}` : `1px solid ${opt.border}`,
-                background: disabledOpt ? '#F8FAFC' : opt.bg,
-                opacity: disabledOpt ? 0.55 : 1,
-                cursor: disabledOpt ? 'not-allowed' : 'pointer'
-              }}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={disabledOpt}
+              onClick={() => onChangeMode(opt.key)}
+              className={`sa-purge-mode-card mode-${opt.key} ${selected ? 'is-active' : ''}`}
+              style={
+                selected
+                  ? {
+                      borderColor: opt.border,
+                      background: opt.bg,
+                      boxShadow: `0 0 0 2px ${opt.border}26`
+                    }
+                  : undefined
+              }
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: opt.tone, fontSize: 13.5 }}>
-                <input type="radio" name="purgeMode" disabled={disabledOpt} checked={selected} onChange={() => onChangeMode(opt.key)} />
-                <span>{opt.title}</span>
+              <div className="sa-purge-mode-top">
+                <span
+                  className="sa-purge-mode-badge"
+                  style={{ background: `${opt.tone}18`, color: opt.tone }}
+                >
+                  {opt.badge}
+                </span>
+                <span
+                  className="sa-purge-radio-dot"
+                  style={selected ? { borderColor: opt.tone, color: opt.tone } : undefined}
+                />
               </div>
-              <div style={{ marginLeft: 24, marginTop: 4, fontSize: 12.2, color: '#334155', lineHeight: 1.45 }}>
-                <div><strong>• Sẽ xóa:</strong> {opt.deletedSummary}</div>
-                <div><strong>• Giữ lại:</strong> {opt.keptSummary}</div>
-              </div>
-            </label>
+              <h4 className="sa-purge-mode-title" style={selected ? { color: opt.tone } : undefined}>
+                {opt.shortTitle}
+              </h4>
+              <p className="sa-purge-mode-desc">{opt.deletedSummary}</p>
+              <div className="sa-purge-mode-keep">✓ {opt.keptSummary}</div>
+            </button>
           );
         })}
       </div>
 
-      <div style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 11, background: '#FEF2F2', border: '1.5px solid #FCA5A5', color: '#7F1D1D', fontSize: 12.5 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 13, marginBottom: 6 }}>
-          <Icon name="alertCircle" size={16} />
-          <span>CẢNH BÁO TÁC ĐỘNG KHÔNG THỂ HOÀN TÁC</span>
+      <div className="sa-purge-impact-box">
+        <div className="sa-purge-impact-head">
+          <span className="sa-purge-impact-title">
+            <Icon name="alertTriangle" size={15} />
+            <span>Quy mô dữ liệu thực tế chịu tác động (Không thể hoàn tác)</span>
+          </span>
+          <span className="sa-purge-audit-pill">
+            Ghi Log SuperAdmin: Người làm · Giờ GMT+7 · Địa chỉ IP
+          </span>
         </div>
+
         {loadingPreview ? (
-          <div>Đang kiểm đếm quy mô dữ liệu thực tế của trường...</div>
+          <div style={{ fontSize: 12.5, color: '#7F1D1D', padding: '4px 0' }}>
+            Đang kiểm đếm số lượng bản ghi thực tế của trường...
+          </div>
         ) : preview ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '4px 12px', marginBottom: 6 }}>
-            <span>• Học sinh: <strong>{counts.students ?? 0}</strong></span>
-            <span>• Lớp học: <strong>{counts.classrooms ?? 0}</strong></span>
-            <span>• Hồ sơ nhân sự: <strong>{counts.employees ?? 0}</strong></span>
-            <span>• TK Nhân sự / Phụ huynh: <strong>{counts.staffAndBranchAccounts ?? 0} / {counts.parentAccounts ?? 0}</strong></span>
-            <span>• TK Admin trường gốc: <strong>{counts.rootAdmins ?? 0}</strong></span>
-            <span>• Phiếu học phí: <strong>{counts.tuitionInvoices ?? 0}</strong></span>
-            <span>• Điểm danh HS / NV: <strong>{counts.studentAttendances ?? 0} / {counts.staffAttendances ?? 0}</strong></span>
-            <span>• Thực đơn / Lưu mẫu: <strong>{counts.menus ?? 0} / {counts.foodSamples ?? 0}</strong></span>
+          <div className="sa-purge-stat-grid">
+            <div className="sa-purge-stat-tile">
+              <small>HỌC SINH &amp; LỚP HỌC</small>
+              <strong>{counts.students ?? 0} HS · {counts.classrooms ?? 0} lớp</strong>
+              <span className={`sa-purge-stat-tag ${isCleanOnly ? 'is-keep' : 'is-delete'}`}>
+                {isCleanOnly ? '✓ Giữ nguyên' : '✕ Sẽ xóa sạch'}
+              </span>
+            </div>
+            <div className="sa-purge-stat-tile">
+              <small>NHÂN SỰ &amp; TK NỘI BỘ / PH</small>
+              <strong>{counts.employees ?? 0} NS · {(counts.staffAndBranchAccounts ?? 0) + (counts.parentAccounts ?? 0)} TK</strong>
+              <span className={`sa-purge-stat-tag ${isCleanOnly ? 'is-keep' : 'is-delete'}`}>
+                {isCleanOnly ? '✓ Giữ nguyên' : '✕ Sẽ xóa sạch'}
+              </span>
+            </div>
+            <div className="sa-purge-stat-tile">
+              <small>TK ADMIN TRƯỜNG GỐC</small>
+              <strong>{counts.rootAdmins ?? 0} tài khoản</strong>
+              <span className={`sa-purge-stat-tag ${isDeleteAll ? 'is-delete' : 'is-keep'}`}>
+                {isDeleteAll ? '✕ Xóa vĩnh viễn' : '✓ Được giữ lại'}
+              </span>
+            </div>
+            <div className="sa-purge-stat-tile">
+              <small>GIAO DỊCH PHÁT SINH</small>
+              <strong>{counts.tuitionInvoices ?? 0} HP · {(counts.studentAttendances ?? 0) + (counts.staffAttendances ?? 0)} công</strong>
+              <span className="sa-purge-stat-tag is-delete">
+                ✕ Sẽ dọn sạch
+              </span>
+            </div>
           </div>
         ) : (
-          <div>Vui lòng chọn ít nhất 1 trường để xem số lượng bản ghi bị ảnh hưởng.</div>
+          <div style={{ fontSize: 12.5, color: '#7F1D1D', padding: '4px 0' }}>
+            Vui lòng chọn ít nhất 1 trường học ở danh sách trên để kiểm tra số lượng bản ghi.
+          </div>
         )}
-        <div style={{ fontSize: 12, color: '#991B1B', borderTop: '1px dashed #FCA5A5', paddingTop: 6 }}>
-          Mọi thao tác được ghi vào <strong>Nhật ký Cấp Hệ thống (SuperAdmin)</strong> kèm: <strong>Ai thực hiện, Hành động &amp; Lý do, Thời gian chính xác (GMT+7) và Địa chỉ IP</strong>.
-        </div>
       </div>
     </>
   );

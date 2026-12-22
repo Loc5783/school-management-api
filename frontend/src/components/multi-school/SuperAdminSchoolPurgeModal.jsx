@@ -7,6 +7,7 @@ import {
 } from '../../api/multiSchool';
 import PurgeImpactWarningSection from './PurgeImpactWarningSection';
 import { PURGE_MODE_OPTIONS } from './superAdminAuditConstants';
+import './SuperAdminSchoolPurgeModal.css';
 
 /**
  * Hộp thoại Cảnh báo Đa tầng cho SuperAdmin thực hiện:
@@ -97,7 +98,7 @@ export default function SuperAdminSchoolPurgeModal({
 
   if (!open) return null;
 
-  const isConfirmMatched = expectedCode && confirmText.trim().toUpperCase() === expectedCode;
+  const isConfirmMatched = Boolean(expectedCode && confirmText.trim().toUpperCase() === expectedCode);
   const canSubmit =
     selectedIds.length > 0 &&
     isConfirmMatched &&
@@ -130,25 +131,47 @@ export default function SuperAdminSchoolPurgeModal({
   };
 
   return createPortal(
-    <div className="account-modal-backdrop" onClick={() => !submitting && onClose()} role="presentation">
+    <div
+      className="account-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Dọn dữ liệu và xóa trường học"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
       <form
-        className="account-modal-card"
-        style={{ maxWidth: 690, width: '96%', maxHeight: '92vh', overflowY: 'auto' }}
+        className="account-modal-card student-form sa-purge-modal-card"
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
       >
-        <div className="account-modal-head" style={{ alignItems: 'flex-start' }}>
-          <div>
-            <p className="card-kicker" style={{ color: '#B91C1C' }}>QUẢN TRỊ DỮ LIỆU CẤP CAO · CÓ GHI LOG &amp; ĐỊA CHỈ IP</p>
-            <h3 style={{ margin: '4px 0 0' }}>
-              {multiMode
-                ? 'Dọn dữ liệu & Xóa trắng các Trường học'
-                : `Dọn dữ liệu / Xóa trắng / Xóa trường ${initialSchool?.code ? `[${initialSchool.code}]` : ''}`}
-            </h3>
+        <div className="account-modal-header sa-clean-modal-header sa-purge-header">
+          <div style={{ minWidth: 0 }}>
+            <p className="sa-purge-kicker">
+              <Icon name="shield" size={12} />
+              <span>QUẢN TRỊ DỮ LIỆU CẤP CAO · CÓ LƯU LOG &amp; ĐỊA CHỈ IP</span>
+            </p>
+            <div className="sa-modal-title-row" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, fontSize: 20 }}>
+                {multiMode ? 'Dọn dữ liệu & Xóa trắng các Trường' : 'Dọn dữ liệu & Xóa Trường học'}
+              </h2>
+              {!multiMode && initialSchool?.code && (
+                <span className="sa-school-code-pill">{initialSchool.code}</span>
+              )}
+              {multiMode && (
+                <span className="sa-school-code-pill">{selectedIds.length} trường đã chọn</span>
+              )}
+            </div>
+            {!multiMode && initialSchool && (
+              <p className="sa-purge-subtitle">
+                Đơn vị đang chọn: <strong>{initialSchool.displayName || initialSchool.name}</strong>
+              </p>
+            )}
           </div>
+
           <button
             type="button"
-            className="modal-close-x-btn"
+            className="button button-secondary modal-close-btn"
             aria-label="Đóng hộp thoại"
             disabled={submitting}
             onClick={onClose}
@@ -159,7 +182,6 @@ export default function SuperAdminSchoolPurgeModal({
 
         <PurgeImpactWarningSection
           multiMode={multiMode}
-          initialSchool={initialSchool}
           schools={schools}
           selectedIds={selectedIds}
           effectiveMode={effectiveMode}
@@ -175,79 +197,119 @@ export default function SuperAdminSchoolPurgeModal({
         />
 
         {error && (
-          <div className="form-error" style={{ marginBottom: 12 }}>
+          <div className="account-modal-error form-error" role="alert" style={{ marginBottom: 12 }}>
             <Icon name="alertCircle" size={16} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="account-form-grid" style={{ gap: 12 }}>
-          <label style={{ gridColumn: '1 / -1' }}>
-            Lý do thực hiện (bắt buộc lưu Nhật ký Kiểm toán) *
+        <div className="sa-purge-form-card">
+          <div className="sa-purge-field">
+            <div className="sa-purge-field-label-row">
+              <span className="sa-purge-field-title">Lý do thực hiện (bắt buộc lưu Nhật ký Kiểm toán) *</span>
+              <div className="sa-purge-reason-chips">
+                {(activeOption.quickReasons || []).map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    className="sa-purge-reason-chip"
+                    onClick={() => setReason(sample)}
+                  >
+                    + {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
             <input
               required
               minLength={6}
               maxLength={400}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Ví dụ: Xóa trắng dữ liệu chạy thử để bàn giao trường vận hành chính thức..."
+              placeholder="Nhập lý do cụ thể (tối thiểu 6 ký tự) hoặc chọn nhanh gợi ý bên trên..."
             />
-          </label>
+          </div>
 
-          <label>
-            Gõ chính xác <strong style={{ color: '#B91C1C' }}>{expectedCode || 'MÃ TRƯỜNG'}</strong> để xác nhận *
-            <input
-              required
-              value={confirmText}
-              onChange={(e) => setConfirmText(e.target.value)}
-              placeholder={expectedCode ? `Nhập ${expectedCode}` : 'Chọn trường trước'}
-              autoComplete="off"
-            />
-          </label>
-
-          <label>
-            Mật khẩu SuperAdmin hiện tại của bạn *
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <div className="sa-purge-grid-2">
+            <div className="sa-purge-field">
+              <span className="sa-purge-field-title">
+                Nhập mã xác nhận{' '}
+                {expectedCode ? (
+                  <span
+                    className="sa-purge-code-badge"
+                    title="Bấm để điền mã xác nhận"
+                    onClick={() => setConfirmText(expectedCode)}
+                  >
+                    {expectedCode}
+                  </span>
+                ) : (
+                  <strong>MÃ TRƯỜNG</strong>
+                )}{' '}
+                *
+              </span>
               <input
                 required
-                type={showPass ? 'text' : 'password'}
-                value={superAdminPassword}
-                onChange={(e) => setSuperAdminPassword(e.target.value)}
-                placeholder="Xác thực chính chủ SuperAdmin"
-                autoComplete="current-password"
-                style={{ width: '100%', paddingRight: 38 }}
+                className={isConfirmMatched ? 'is-matched' : ''}
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={expectedCode ? `Gõ chính xác: ${expectedCode}` : 'Chọn trường trước'}
+                autoComplete="off"
               />
-              <button
-                type="button"
-                onClick={() => setShowPass((v) => !v)}
-                aria-label={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                style={{ position: 'absolute', right: 8, background: 'none', border: 'none', cursor: 'pointer', color: '#475569' }}
-              >
-                <Icon name={showPass ? 'eyeOff' : 'eye'} size={16} />
-              </button>
             </div>
-          </label>
+
+            <div className="sa-purge-field">
+              <span className="sa-purge-field-title">Mật khẩu SuperAdmin hiện tại *</span>
+              <div className="sa-purge-pass-wrap">
+                <input
+                  required
+                  type={showPass ? 'text' : 'password'}
+                  value={superAdminPassword}
+                  onChange={(e) => setSuperAdminPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu SuperAdmin của bạn"
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  className="sa-purge-eye-btn"
+                  onClick={() => setShowPass((v) => !v)}
+                  aria-label={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                >
+                  <Icon name={showPass ? 'eyeOff' : 'eye'} size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="account-modal-actions" style={{ marginTop: 16 }}>
-          <button type="button" className="button button-secondary" disabled={submitting} onClick={onClose}>
-            Hủy bỏ
-          </button>
-          <button
-            type="submit"
-            className="button button-danger"
-            disabled={!canSubmit}
-            style={{ background: activeOption.tone, color: '#FFFFFF', borderColor: activeOption.tone }}
-          >
-            <Icon name="trash" size={15} />
-            {submitting
-              ? 'Đang xử lý & ghi Nhật ký...'
-              : effectiveMode === 'DELETE_SCHOOL'
-                ? 'Xác nhận Xóa vĩnh viễn Trường'
-                : effectiveMode === 'WIPE_BLANK'
-                  ? `Xác nhận Xóa trắng (${selectedIds.length} trường)`
-                  : `Xác nhận Dọn dữ liệu (${selectedIds.length} trường)`}
-          </button>
+        <div className="account-modal-actions sa-purge-footer">
+          <span className="sa-purge-footer-note">
+            Khóa bảo vệ 3 lớp · Tự động lưu Người thực hiện, Thời gian &amp; IP.
+          </span>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <button type="button" className="button button-secondary" disabled={submitting} onClick={onClose}>
+              Hủy bỏ
+            </button>
+            <button
+              type="submit"
+              className="button button-danger"
+              disabled={!canSubmit}
+              style={{
+                background: canSubmit ? activeOption.tone : '#E2E8F0',
+                color: canSubmit ? '#FFFFFF' : '#64748B',
+                borderColor: canSubmit ? activeOption.tone : '#CBD5E1',
+                fontWeight: 800
+              }}
+            >
+              <Icon name="trash" size={15} />
+              {submitting
+                ? 'Đang xử lý & ghi Log...'
+                : effectiveMode === 'DELETE_SCHOOL'
+                  ? 'Xác nhận Xóa vĩnh viễn Trường'
+                  : effectiveMode === 'WIPE_BLANK'
+                    ? `Xác nhận Xóa trắng (${selectedIds.length} trường)`
+                    : `Xác nhận Dọn dữ liệu (${selectedIds.length} trường)`}
+            </button>
+          </div>
         </div>
       </form>
     </div>,

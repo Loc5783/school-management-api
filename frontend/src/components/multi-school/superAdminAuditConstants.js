@@ -36,31 +36,37 @@ export const DESTRUCTIVE_PLATFORM_ACTIONS = new Set([
 export const PURGE_MODE_OPTIONS = [
   {
     key: 'CLEAN_TRANSACTIONS',
-    title: '1. Dọn dữ liệu phát sinh (Giữ Học sinh, Lớp & Tài khoản)',
+    badge: 'Mức 1 · Giữ hồ sơ gốc',
+    shortTitle: 'Dọn dữ liệu phát sinh',
     tone: '#B45309',
     bg: '#FFFBEB',
-    border: '#FCD34D',
-    deletedSummary: 'Điểm danh, đón trả, sổ chăm sóc, phiếu học phí, thu-chi, chấm công, bảng lương, thực đơn, lưu mẫu 24h & nhật ký cũ.',
-    keptSummary: 'Giữ nguyên Trường, Phân hiệu, Lớp học, Hồ sơ Học sinh, Hồ sơ Nhân sự và toàn bộ Tài khoản.'
+    border: '#F59E0B',
+    deletedSummary: 'Xóa điểm danh, đón trả, học phí, thu-chi, chấm công, lương, thực đơn, lưu mẫu & log cũ.',
+    keptSummary: 'Giữ nguyên: Học sinh, Lớp, Nhân sự & mọi Tài khoản',
+    quickReasons: ['Dọn dữ liệu giao dịch chạy thử', 'Làm sạch kỳ test trước vận hành']
   },
   {
     key: 'WIPE_BLANK',
-    title: '2. Xóa trắng toàn bộ dữ liệu trường (Reset trường về số 0)',
+    badge: 'Mức 2 · Reset về số 0',
+    shortTitle: 'Xóa trắng dữ liệu trường',
     tone: '#C2410C',
     bg: '#FFF7ED',
-    border: '#FDBA74',
-    deletedSummary: 'Xóa sạch 100% dữ liệu giao dịch + Học sinh + Lớp học + Nhân sự + Kho/Thực đơn + toàn bộ Tài khoản GV/PH/KT/HR/Bếp.',
-    keptSummary: 'Chỉ giữ lại vỏ Trường học, Phân hiệu, Gói cấp phép và Tài khoản Admin trường gốc để bàn giao chạy mới.'
+    border: '#EA580C',
+    deletedSummary: 'Xóa toàn bộ giao dịch + Học sinh + Lớp + Nhân sự + Kho + mọi TK Giáo viên/Phụ huynh/HR/Kế toán.',
+    keptSummary: 'Chỉ giữ: Vỏ Trường, Phân hiệu & TK Admin gốc',
+    quickReasons: ['Xóa trắng bàn giao trường chạy chính thức', 'Reset dữ liệu trường thử nghiệm']
   },
   {
     key: 'DELETE_SCHOOL',
-    title: '3. Xóa vĩnh viễn Trường học khỏi hệ thống',
+    badge: 'Mức 3 · Xóa khỏi hệ thống',
+    shortTitle: 'Xóa vĩnh viễn Trường',
     tone: '#B91C1C',
     bg: '#FEF2F2',
-    border: '#FCA5A5',
+    border: '#DC2626',
     singleOnly: true,
-    deletedSummary: 'Xóa vĩnh viễn 100% dữ liệu, toàn bộ tài khoản (kể cả Admin trường) và xóa luôn hồ sơ Trường học khỏi nền tảng.',
-    keptSummary: 'Không giữ lại dữ liệu trường (chỉ lưu vết bất biến trong Nhật ký Kiểm toán SuperAdmin).'
+    deletedSummary: 'Xóa vĩnh viễn 100% dữ liệu, toàn bộ tài khoản (kể cả Admin trường) & hồ sơ Trường học.',
+    keptSummary: 'Xóa hoàn toàn (chỉ lưu vết Nhật ký SuperAdmin)',
+    quickReasons: ['Thu hồi & xóa trường thử nghiệm Demo', 'Xóa trường tạo nhầm không sử dụng']
   }
 ];
 
@@ -82,6 +88,7 @@ export const SCHOOL_ACTION_LABELS = {
   PARENT_ACCOUNTS_AUTO_SYNCED: 'Đồng bộ tự động tài khoản Phụ huynh từ DS học sinh',
   ACCOUNT_HANDOVER_PASSWORD_REISSUED: 'Cấp lại mật khẩu bàn giao tài khoản',
   EMPLOYEE_ACCOUNT_CREDENTIALS_UPDATED: 'Đổi tên đăng nhập / mật khẩu tài khoản nhân sự',
+  USER_CREDENTIALS_UPDATED: 'Đổi tên đăng nhập / đặt lại mật khẩu tài khoản',
   EMPLOYEE_CREATED: 'Tạo hồ sơ nhân sự mới',
   EMPLOYEE_UPDATED: 'Cập nhật hồ sơ nhân sự',
   EMPLOYEE_RESIGNED: 'Nhân sự nghỉ việc / Thu hồi TK',
