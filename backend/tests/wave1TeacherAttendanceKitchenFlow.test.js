@@ -185,7 +185,19 @@ describe('Nâng cấp Phân công 1 GVCN + N GV Phụ & Khép vòng Điểm danh
       .send({ teacherId: String(homeroomB._id), supportTeacherIds: [] });
 
     const [stu1, stu2, stuBranch2] = await Student.create([
-      { tenantId: tenant._id, studentCode: 'HS-M1', fullName: 'Bé Minh Anh', birthDate: new Date('2022-05-10'), gender: 'female', classroomId: classMain._id, className: classMain.name, campus: 'Cơ sở chính', campusCode: 'CS-CHINH', status: 'enrolled' },
+      {
+        tenantId: tenant._id,
+        studentCode: 'HS-M1',
+        fullName: 'Bé Minh Anh',
+        birthDate: new Date('2022-05-10'),
+        gender: 'female',
+        classroomId: classMain._id,
+        className: classMain.name,
+        campus: 'Cơ sở chính',
+        campusCode: 'CS-CHINH',
+        status: 'enrolled',
+        parents: [{ fullName: 'Mẹ Minh Anh', phone: '0901234567', relationship: 'mother', isPrimary: true }]
+      },
       { tenantId: tenant._id, studentCode: 'HS-M2', fullName: 'Bé Gia Huy', birthDate: new Date('2022-06-12'), gender: 'male', classroomId: classMain._id, className: classMain.name, campus: 'Cơ sở chính', campusCode: 'CS-CHINH', status: 'enrolled' },
       { tenantId: tenant._id, studentCode: 'HS-P2', fullName: 'Bé Bảo Ngọc', birthDate: new Date('2021-09-02'), gender: 'female', classroomId: classBranch2._id, className: classBranch2.name, campus: 'Phân hiệu 2', campusCode: 'PH-02', status: 'enrolled' }
     ]);

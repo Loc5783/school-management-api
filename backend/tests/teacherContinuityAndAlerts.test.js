@@ -195,6 +195,17 @@ describe('Cảnh báo Giáo viên Nghỉ làm & Xử lý Thiếu Dữ liệu L�
       status: 'enrolled'
     });
 
+    await Student.create({
+      tenantId: tenantA._id,
+      studentCode: 'HS-A-003',
+      fullName: 'Bé Lê Bảo Châu',
+      birthDate: new Date('2021-04-20'),
+      gender: 'female',
+      classroomId: classLaA2._id,
+      className: classLaA2.name,
+      status: 'enrolled'
+    });
+
     parentA.parentInfo = { studentIds: [student1._id, studentInCriticalClass._id] };
     await parentA.save();
 

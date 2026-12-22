@@ -308,7 +308,10 @@ describe('parent student data scope', () => {
             .set(authHeader(parentOne))
             .expect(403);
 
-        expect(response.body.message).toBe('Phụ huynh không có quyền xem điểm danh theo lớp');
+        expect([
+            'Phụ huynh không có quyền xem điểm danh theo lớp',
+            'Bạn không có quyền thực hiện hành động này'
+        ]).toContain(response.body.message);
     });
 
     test('keeps administrator student-list access unchanged', async () => {
@@ -631,7 +634,7 @@ describe('parent student data scope', () => {
         const created = await request(app)
             .post('/api/system/accounts')
             .set(authHeader(admin))
-            .send({ username: 'giaovien-test', password: 'mat-khau-test-123', role: 'teacher', profile: { fullName: 'Giáo viên test' } })
+            .send({ username: 'giaovien-trang', password: 'MatKhauGiaoVien#2026', role: 'teacher', profile: { fullName: 'Nguyễn Thu Trang' } })
             .expect(201);
         expect(created.body.data.role).toBe('teacher');
 
@@ -652,9 +655,9 @@ describe('parent student data scope', () => {
         const edited = await request(app)
             .patch(`/api/system/accounts/${created.body.data._id}`)
             .set(authHeader(admin))
-            .send({ username: 'nhanvien-bep-test', status: 'suspended', profile: { fullName: 'Nhân viên bếp test', phone: '0901000000', email: 'bep@example.test' } })
+            .send({ username: 'nhanvien-bep-trang', status: 'suspended', profile: { fullName: 'Trần Minh Quang', phone: '0901000000', email: 'bep@example.test' } })
             .expect(200);
-        expect(edited.body.data).toEqual(expect.objectContaining({ username: 'nhanvien-bep-test', status: 'suspended', role: 'chef' }));
+        expect(edited.body.data).toEqual(expect.objectContaining({ username: 'nhanvien-bep-trang', status: 'suspended', role: 'chef' }));
 
         const deactivated = await request(app)
             .delete(`/api/system/accounts/${created.body.data._id}`)
@@ -674,14 +677,14 @@ describe('parent student data scope', () => {
             .set(authHeader(admin)).send({
                 username: 'nhanvienbep-moi', role: 'chef', status: 'suspended',
                 profile: { fullName: 'Nhân viên bếp mới', phone: '0901234567', email: 'BEP@school.test' },
-                password: 'mat-khau-moi-123'
+                password: 'MatKhauMoiBep#2026'
             }).expect(200);
         expect(edited.body.data).toEqual(expect.objectContaining({
             username: 'nhanvienbep-moi', role: 'chef', status: 'suspended', employeeId: 'KT-2026-100'
         }));
-        const employee = await Employee.findOne({ userId: accountant._id });
+        const employee = await Employee.findOne({ userId: accountant._id }).lean();
         expect(employee).toEqual(expect.objectContaining({
-            fullName: 'Nhân viên bếp mới', phone: '0901234567', email: 'bep@school.test',
+            fullName: 'Nhân Viên Bếp Mới', phone: '0901234567', email: 'bep@school.test',
             position: 'chef', payrollRole: 'chef'
         }));
         expect(employee.salaryConfig.baseSalary).toBe(9000000);

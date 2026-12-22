@@ -514,7 +514,7 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
         code: 'ROLE-TEST-A',
         name: 'Trường Mầm non Hướng Dương',
         adminUsername: 'admin_hd',
-        adminPassword: 'AdminHd@2026',
+        adminPassword: 'HuongDuong#2026!',
         initialCampuses: ['Cơ sở chính', 'Phân hiệu Mỹ Đình']
       });
     expect(createRes.status).toBe(201);
@@ -522,7 +522,7 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
     // 1. Đăng nhập tài khoản Admin trường
     const adminLogin = await request(saasApp)
       .post('/api/auth/login')
-      .send({ username: 'admin_hd', password: 'AdminHd@2026' });
+      .send({ username: 'admin_hd', password: 'HuongDuong#2026!' });
     expect(adminLogin.status).toBe(200);
     const adminToken = adminLogin.body.token;
 

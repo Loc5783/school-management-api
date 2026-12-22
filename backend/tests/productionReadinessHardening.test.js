@@ -217,8 +217,8 @@ describe('Production Readiness Security Hardening (P0-1..P0-4)', () => {
       const pwd1 = decryptHandoverPassword(tenant._id, parent1.handoverSlip.encryptedPassword);
       const pwd2 = decryptHandoverPassword(tenant._id, parent2.handoverSlip.encryptedPassword);
 
-      expect(pwd1).toHaveLength(8);
-      expect(pwd2).toHaveLength(8);
+      expect(pwd1.length).toBeGreaterThanOrEqual(10);
+      expect(pwd2.length).toBeGreaterThanOrEqual(10);
       expect(pwd1).not.toBe('12345678');
       expect(pwd1).not.toBe(pwd2);
 

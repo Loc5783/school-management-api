@@ -138,7 +138,7 @@ test('assistant teacher (giaovienphu / support) can view class parent contacts a
     phone: '0909123456',
     studentName: 'Bé An',
     className: 'Mầm A',
-    allergies: ['Sữa']
+    allergies: ['Sữa bò / Lactose']
   });
 
   // Phụ huynh cũng nhìn thấy cả GV Chủ nhiệm lẫn GV Phụ lớp / Bảo mẫu
@@ -167,5 +167,5 @@ test('assistant teacher (giaovienphu / support) can view class parent contacts a
     .set(header(assistantTeacher))
     .expect(200);
   expect(detail.body.data.otherUser.relationLabel).toBe('Mẹ');
-  expect(detail.body.data.student.allergies).toEqual(['Sữa']);
+  expect(detail.body.data.student.allergies).toEqual(['Sữa bò / Lactose']);
 });

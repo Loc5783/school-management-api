@@ -18,6 +18,7 @@ const testDbBootstrap = require('../src/saas/testDbBootstrap');
 const createSaasApp = require('../src/saas/createSaasApp');
 const { generateSchoolUserToken } = require('../src/saas/utils/saasJwt');
 const { hashPassword } = require('../src/utils/passwordHash');
+const { decryptHandoverPassword } = require('../src/utils/handoverCredentialCrypto');
 
 const Tenant = require('../src/models/zone1_system/Tenant');
 const User = require('../src/models/zone1_system/User');
@@ -184,36 +185,49 @@ describe('Parent Account Auto-Provisioning, Phone/Email Login & Multi-Child Merg
     expect(String(child1Doc.parents[0].userId)).toBe(String(hungAccount._id));
     expect(child1Doc.authorizedPickers.length).toBe(2); // Cả Bố và Mẹ đều nằm trong danh sách đón trẻ hợp lệ
 
-    // Đăng nhập tài khoản Hùng bằng SỐ ĐIỆN THOẠI + 12345678
+    const hungWithSlip = await User.findById(hungAccount._id)
+      .select('+handoverSlip.encryptedPassword.iv +handoverSlip.encryptedPassword.tag +handoverSlip.encryptedPassword.cipherText')
+      .lean();
+    const lanWithSlip = await User.findById(lanEmailAccount._id)
+      .select('+handoverSlip.encryptedPassword.iv +handoverSlip.encryptedPassword.tag +handoverSlip.encryptedPassword.cipherText')
+      .lean();
+    const hungInitialPassword = decryptHandoverPassword(tenant._id, hungWithSlip.handoverSlip.encryptedPassword);
+    const lanInitialPassword = decryptHandoverPassword(tenant._id, lanWithSlip.handoverSlip.encryptedPassword);
+    expect(hungInitialPassword.length).toBeGreaterThanOrEqual(10);
+    expect(lanInitialPassword.length).toBeGreaterThanOrEqual(10);
+
+    // Đăng nhập tài khoản Hùng bằng SỐ ĐIỆN THOẠI + mật khẩu tạm CSPRNG trên phiếu bàn giao
     const loginByPhoneRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: '0901112222', password: '12345678' })
+      .send({ username: '0901112222', password: hungInitialPassword })
       .expect(200);
     expect(loginByPhoneRes.body.user.role).toBe('parent');
 
-    // Đăng nhập tài khoản Hùng bằng EMAIL + 12345678 (linh hoạt trên cùng 1 tài khoản!)
+    // Đăng nhập tài khoản Hùng bằng EMAIL + mật khẩu tạm CSPRNG (linh hoạt trên cùng 1 tài khoản!)
     const loginByEmailRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'HUNG.NGUYEN@family.vn', password: '12345678' })
+      .send({ username: 'HUNG.NGUYEN@family.vn', password: hungInitialPassword })
       .expect(200);
     expect(String(loginByEmailRes.body.user._id)).toBe(String(hungAccount._id));
 
-    // Đăng nhập tài khoản Lan (chỉ có Email) + 12345678
+    // Đăng nhập tài khoản Lan (chỉ có Email) + mật khẩu tạm CSPRNG
     const loginEmailOnlyRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'lan.lehoang@gmail.com', password: '12345678' })
+      .send({ username: 'lan.lehoang@gmail.com', password: lanInitialPassword })
       .expect(200);
     expect(String(loginEmailOnlyRes.body.user._id)).toBe(String(lanEmailAccount._id));
   });
 
   test('2. Khi thêm học sinh mới trùng SĐT/Email với Phụ huynh đã có tài khoản -> tự động gộp thêm con vào tài khoản đó (không tạo trùng, không reset mật khẩu riêng)', async () => {
     // Giả sử Phụ huynh Hùng đã đổi mật khẩu riêng thành 'GiaDinhHung@2026'
-    const hungBefore = await User.findOne({ tenantId: tenant._id, username: '0901112222' });
+    const hungBefore = await User.findOne({ tenantId: tenant._id, username: '0901112222' })
+      .select('+handoverSlip.encryptedPassword.iv +handoverSlip.encryptedPassword.tag +handoverSlip.encryptedPassword.cipherText');
+    const hungTempPass = decryptHandoverPassword(tenant._id, hungBefore.handoverSlip.encryptedPassword);
     const hungToken = generateSchoolUserToken(hungBefore, tenant);
     await request(app)
       .post('/api/auth/me/password')
       .set('Authorization', `Bearer ${hungToken}`)
-      .send({ currentPassword: '12345678', newPassword: 'GiaDinhHung@2026' })
+      .send({ currentPassword: hungTempPass, newPassword: 'GiaDinhHung@2026' })
       .expect(200);
 
     // Nhập học thêm bé thứ 2 (em ruột Gia Bảo) học lớp Mầm 1 với cùng SĐT Phụ huynh 1 `0901112222`
