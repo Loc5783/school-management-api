@@ -286,8 +286,8 @@ export default function SuperAdminAuditPanel({
               <input
                 value={schoolLookupQuery}
                 onChange={(e) => setSchoolLookupQuery(e.target.value)}
-                placeholder="Gõ mã/tên trường để lọc danh sách..."
-                style={{ padding: '10px 13px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', minWidth: 200 }}
+                placeholder="Lọc nhanh mã/tên trường..."
+                style={{ padding: '10px 13px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', minWidth: 210 }}
               />
               <select
                 value={selectedSchoolId}

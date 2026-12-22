@@ -88,7 +88,7 @@ export default function ForgotPasswordModal({ isOpen, initialIdentifier = '', on
         if (e.target === e.currentTarget && !submitting) onClose?.();
       }}
     >
-      <div className="modal-card" style={{ maxWidth: 480, width: '94vw' }}>
+      <div className="modal-card" style={{ maxWidth: 480, width: '94vw', padding: '22px 24px', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
           <div>
             <p className="card-kicker" style={{ marginBottom: 4 }}>KHÔI PHỤC TÀI KHOẢN AN TOÀN</p>
