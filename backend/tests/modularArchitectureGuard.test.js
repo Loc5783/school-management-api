@@ -156,4 +156,20 @@ describe('Modular Monolith Architecture Guard & Cashbook Reference Module', () =
     expect(putRes.body.data.revision).toBe(1);
     expect(putRes.body.data.status).toBe('matched');
   });
+
+  test('4. An toàn Docker Production (/app/src + /app/shared): Không file nào trong backend/src gọi trực tiếp require(../../../shared/...) mà không có fallback Docker ../../shared', () => {
+    const backendSrcDir = path.join(PROJECT_ROOT, 'backend/src');
+    const backendFiles = collectCodeFiles(backendSrcDir);
+    const unsafeDirectSharedRequires = [];
+
+    for (const filePath of backendFiles) {
+      const rel = path.relative(PROJECT_ROOT, filePath).replace(/\\/g, '/');
+      const content = fs.readFileSync(filePath, 'utf8');
+      if (/require\(['"`](?:\.\.\/)+shared\//.test(content)) {
+        unsafeDirectSharedRequires.push(rel);
+      }
+    }
+
+    expect(unsafeDirectSharedRequires).toEqual([]);
+  });
 });

@@ -23,7 +23,7 @@ const {
   generateSecureTemporaryPassword
 } = require('../utils/passwordPolicy');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
-const { evaluateSenderDomainDeliverability } = require('../../../shared/emailDeliverabilityPolicy');
+const { evaluateSenderDomainDeliverability } = require('../utils/emailDeliverabilityPolicy');
 const { buildSchoolDisambiguationMap } = require('../utils/tenantNameNormalizer');
 const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');

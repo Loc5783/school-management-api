@@ -16,7 +16,7 @@
  *      chặn các thao tác thêm/sửa/xóa nghiệp vụ với mã HTTP 403).
  */
 
-const { extractVietnamDateParts } = require('../../../shared/vietnamTimeFormatter');
+const { extractVietnamDateParts } = require('../utils/vietnamTimeFormatter');
 
 const GRACE_PERIOD_DAYS = 7;
 const EXPIRING_SOON_DAYS = 30;
