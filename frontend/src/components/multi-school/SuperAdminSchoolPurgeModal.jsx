@@ -27,6 +27,7 @@ export default function SuperAdminSchoolPurgeModal({
   const [reason, setReason] = useState('');
   const [superAdminPassword, setSuperAdminPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [autofillUnlocked, setAutofillUnlocked] = useState(false);
   const [preview, setPreview] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -46,6 +47,7 @@ export default function SuperAdminSchoolPurgeModal({
       setReason('');
       setSuperAdminPassword('');
       setShowPass(false);
+      setAutofillUnlocked(false);
       setError('');
     }, 0);
     return () => window.clearTimeout(timer);
@@ -142,6 +144,7 @@ export default function SuperAdminSchoolPurgeModal({
     >
       <form
         className="account-modal-card student-form sa-purge-modal-card"
+        autoComplete="off"
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
       >
@@ -249,6 +252,9 @@ export default function SuperAdminSchoolPurgeModal({
               </span>
               <input
                 required
+                name="kindexa_purge_confirm_school_code"
+                readOnly={!autofillUnlocked}
+                onFocus={() => setAutofillUnlocked(true)}
                 className={isConfirmMatched ? 'is-matched' : ''}
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
@@ -262,11 +268,14 @@ export default function SuperAdminSchoolPurgeModal({
               <div className="sa-purge-pass-wrap">
                 <input
                   required
+                  name="kindexa_purge_verify_sa_secret"
+                  readOnly={!autofillUnlocked}
+                  onFocus={() => setAutofillUnlocked(true)}
                   type={showPass ? 'text' : 'password'}
                   value={superAdminPassword}
                   onChange={(e) => setSuperAdminPassword(e.target.value)}
                   placeholder="Nhập mật khẩu SuperAdmin của bạn"
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                 />
                 <button
                   type="button"
