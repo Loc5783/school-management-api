@@ -64,21 +64,24 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
 
   return createPortal(
     <div
-      className="modal-backdrop"
+      className="account-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="first-login-pwd-title"
       style={{ zIndex: 9999 }}
     >
-      <div className="modal-card" style={{ maxWidth: 500, width: '94vw' }}>
-        <div style={{ marginBottom: 14 }}>
-          <p className="card-kicker" style={{ color: '#B45309', marginBottom: 4 }}>
+      <div
+        className="account-modal-card"
+        style={{ maxWidth: 520, width: 'min(520px, 94vw)', padding: '24px 28px', boxSizing: 'border-box' }}
+      >
+        <div style={{ marginBottom: 16 }}>
+          <p className="card-kicker" style={{ color: '#1F7337', marginBottom: 6 }}>
             BẢO MẬT TÀI KHOẢN LẦN ĐĂNG NHẬP ĐẦU TIÊN
           </p>
-          <h3 id="first-login-pwd-title" style={{ margin: 0, fontSize: 20, color: '#1E293B' }}>
+          <h3 id="first-login-pwd-title" style={{ margin: 0, fontSize: 21, color: '#1E293B', lineHeight: 1.3 }}>
             Thiết lập mật khẩu cá nhân của riêng bạn
           </h3>
-          <p style={{ margin: '6px 0 0', fontSize: 13.5, color: '#475569', lineHeight: 1.5 }}>
+          <p style={{ margin: '8px 0 0', fontSize: 13.5, color: '#475569', lineHeight: 1.55 }}>
             Xin chào <strong>{user.profile?.fullName || user.username}</strong>. Tài khoản của bạn đang dùng mật khẩu tạm thời trên Phiếu bàn giao. Vui lòng đổi sang mật khẩu riêng (tối thiểu{' '}
             <strong>{MIN_PASSWORD_LENGTH} ký tự</strong>) để bảo vệ dữ liệu nhà trường và xóa mật khẩu tạm khỏi hệ thống.
           </p>
@@ -87,7 +90,7 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
         {errorMsg && <div className="form-error" style={{ marginBottom: 12 }}>{errorMsg}</div>}
 
         <form onSubmit={handleSubmit}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13.5, fontWeight: 700, marginBottom: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 14 }}>
             Mật khẩu tạm hiện tại *
             <input
               type={showPwd ? 'text' : 'password'}
@@ -97,11 +100,11 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Nhập mật khẩu tạm vừa đăng nhập"
-              style={{ padding: '9px 12px', borderRadius: 9, border: '1px solid #DFD3B6' }}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13.5, fontWeight: 700, marginBottom: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 14 }}>
             Mật khẩu cá nhân mới (tối thiểu {MIN_PASSWORD_LENGTH} ký tự) *
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
@@ -112,20 +115,20 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder={`Từ ${MIN_PASSWORD_LENGTH} ký tự, không trùng tên tài khoản`}
-                style={{ width: '100%', padding: '9px 38px 9px 12px', borderRadius: 9, border: '1px solid #DFD3B6' }}
+                style={{ width: '100%', boxSizing: 'border-box', padding: '10px 40px 10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
               />
               <button
                 type="button"
                 onClick={() => setShowPwd((v) => !v)}
                 aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                style={{ position: 'absolute', right: 8, border: 'none', background: 'transparent', cursor: 'pointer', color: '#475569' }}
+                style={{ position: 'absolute', right: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', color: '#475569' }}
               >
                 <Icon name={showPwd ? 'eyeOff' : 'eye'} size={17} />
               </button>
             </div>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13.5, fontWeight: 700, marginBottom: 16 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 4 }}>
             Nhập lại mật khẩu mới *
             <input
               type={showPwd ? 'text' : 'password'}
@@ -135,11 +138,21 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Nhập lại khớp mật khẩu cá nhân mới"
-              style={{ padding: '9px 12px', borderRadius: 9, border: '1px solid #DFD3B6' }}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
             />
           </label>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 18,
+              paddingTop: 16,
+              borderTop: '1px solid #EDE5D0'
+            }}
+          >
             <button type="button" className="button button-secondary" disabled={submitting} onClick={onLogout}>
               Đăng xuất
             </button>

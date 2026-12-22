@@ -335,3 +335,8 @@ html body .nutrition-pagination button {
     flex: 0 1 auto !important;
   }
 }
+
+html body .modal-card:not(.student-import-modal):not(.student-form) {
+  padding: 24px 28px;
+  box-sizing: border-box;
+}

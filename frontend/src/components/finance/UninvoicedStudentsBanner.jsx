@@ -118,18 +118,21 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
       {openModal &&
         createPortal(
           <div
-            className="modal-backdrop"
+            className="account-modal-backdrop"
             role="dialog"
             aria-modal="true"
             aria-label={`Danh sách học sinh chưa có phiếu học phí kỳ ${periodDisplay}`}
             onClick={() => setOpenModal(false)}
           >
             <div
-              className="modal-card"
-              style={{ maxWidth: 680, width: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column' }}
+              className="account-modal-card"
+              style={{ maxWidth: 680, width: 'min(680px, 94vw)', maxHeight: '86vh', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div
+                className="modal-header"
+                style={{ padding: '18px 22px 14px', borderBottom: '1px solid #EDE5D0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+              >
                 <div>
                   <p className="card-kicker" style={{ margin: 0 }}>RÀ SOÁT ĐỘ PHỦ KỲ {periodDisplay}</p>
                   <h3 style={{ margin: '4px 0 0' }}>
@@ -141,6 +144,7 @@ export default function UninvoicedStudentsBanner({ coverage, period, onIssueClic
                   className="modal-close-x"
                   aria-label="Đóng hộp thoại"
                   onClick={() => setOpenModal(false)}
+                  style={{ width: 34, height: 34, borderRadius: 9, border: '1px solid #DFD3B6', background: '#FFFDF9', cursor: 'pointer', fontSize: 18, fontWeight: 700 }}
                 >
                   ×
                 </button>

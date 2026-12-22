@@ -53,7 +53,7 @@ export default function SupplementaryAttendanceModal({
 
   return createPortal(
     <div
-      className="modal-backdrop"
+      className="account-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sup-att-modal-title"
@@ -61,7 +61,10 @@ export default function SupplementaryAttendanceModal({
         if (e.target === e.currentTarget && !submitting) onClose?.();
       }}
     >
-      <div className="modal-card" style={{ maxWidth: 520, width: '94vw' }}>
+      <div
+        className="account-modal-card"
+        style={{ maxWidth: 540, width: 'min(540px, 94vw)', padding: '24px 28px', boxSizing: 'border-box' }}
+      >
         <div
           style={{
             display: 'flex',
