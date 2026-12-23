@@ -271,7 +271,7 @@ const swaggerAuthAndSuperAdminPaths = {
         required: ['schoolIds'],
         properties: {
           schoolIds: { type: 'array', items: { type: 'string' }, example: ['674580a1b2c3d4e5f6000001'] },
-          mode: { type: 'string', enum: ['CLEAN_OPERATIONAL_DATA', 'WIPE_SCHOOL_BLANK', 'DELETE_SCHOOL_PERMANENTLY'], example: 'CLEAN_OPERATIONAL_DATA' }
+          mode: { type: 'string', enum: ['CLEAN_TRANSACTIONS', 'WIPE_BLANK', 'DELETE_SCHOOL'], example: 'CLEAN_TRANSACTIONS' }
         }
       }
     })
@@ -282,9 +282,9 @@ const swaggerAuthAndSuperAdminPaths = {
       summary: 'Thực thi Dọn dữ liệu phát sinh / Xóa trắng về 0 / Xóa vĩnh viễn Trường (Yêu cầu xác nhận mã, mật khẩu SuperAdmin & ghi Log IP)',
       description:
         'Hỗ trợ 3 chế độ an toàn:\n' +
-        '1. `CLEAN_OPERATIONAL_DATA`: Xóa giao dịch phát sinh (điểm danh, phiếu thu, chấm công, thực đơn, lưu mẫu...), giữ nguyên Học sinh, Lớp, Nhân sự & Tài khoản.\n' +
-        '2. `WIPE_SCHOOL_BLANK`: Reset trường về số 0, chỉ giữ lại vỏ Trường, Phân hiệu, Gói bản quyền và Tài khoản Admin trường gốc.\n' +
-        '3. `DELETE_SCHOOL_PERMANENTLY`: Xóa vĩnh viễn 100% dữ liệu trên 79 bảng cùng hồ sơ Trường; lưu vết bất biến vào `PlatformAuditLog` kèm **Ai thực hiện, Lý do, Thời gian GMT+7, Địa chỉ IP & User-Agent**.',
+        '1. `CLEAN_TRANSACTIONS`: Xóa giao dịch phát sinh (điểm danh, phiếu thu, chấm công, thực đơn, lưu mẫu...), giữ nguyên Học sinh, Lớp, Nhân sự & Tài khoản (ghi log `CLEAN_SCHOOL_TRANSACTIONS`).\n' +
+        '2. `WIPE_BLANK`: Reset trường về số 0, chỉ giữ lại vỏ Trường, Phân hiệu, Gói bản quyền và Tài khoản Admin trường gốc (ghi log `WIPE_SCHOOL_BLANK`).\n' +
+        '3. `DELETE_SCHOOL`: Xóa vĩnh viễn 100% dữ liệu trên 79 bảng cùng hồ sơ Trường; lưu vết bất biến `DELETE_SCHOOL_PERMANENTLY` vào `PlatformAuditLog` kèm **Ai thực hiện, Lý do, Thời gian GMT+7, Địa chỉ IP & User-Agent**.',
       bodySchema: { $ref: '#/components/schemas/SuperAdminSchoolPurgeRequest' }
     })
   },
@@ -295,11 +295,11 @@ const swaggerAuthAndSuperAdminPaths = {
       params: [schoolIdParam],
       bodySchema: {
         type: 'object',
-        required: ['confirmText', 'password', 'reason'],
+        required: ['confirmText', 'superAdminPassword', 'reason'],
         properties: {
           confirmText: { type: 'string', description: 'Gõ chính xác Mã trường (VD: `TRG-DEMO-01`)', example: 'TRG-DEMO-01' },
-          password: { type: 'string', format: 'password', description: 'Mật khẩu chính chủ SuperAdmin hiện tại' },
-          reason: { type: 'string', minLength: 10, example: 'Xóa trường thử nghiệm sau khi nghiệm thu UAT theo biên bản bàn giao.' }
+          superAdminPassword: { type: 'string', format: 'password', description: 'Mật khẩu chính chủ SuperAdmin hiện tại' },
+          reason: { type: 'string', minLength: 5, example: 'Xóa trường thử nghiệm sau khi nghiệm thu UAT theo biên bản bàn giao.' }
         }
       }
     })
@@ -310,7 +310,7 @@ const swaggerAuthAndSuperAdminPaths = {
       summary: 'Tra cứu Nhật ký Kiểm toán Hệ thống SuperAdmin (Ghi đầy đủ Người thao tác, Hành động, Lý do, Thời gian GMT+7 & Địa chỉ IP)',
       params: [
         ...paginationQueryParams,
-        queryParam('action', 'Lọc theo mã hành động (VD: `SCHOOL_DATA_CLEANED`, `SCHOOL_WIPED_BLANK`, `SCHOOL_DELETED_PERMANENTLY`)'),
+        queryParam('action', 'Lọc theo mã hành động (VD: `CLEAN_SCHOOL_TRANSACTIONS`, `WIPE_SCHOOL_BLANK`, `DELETE_SCHOOL_PERMANENTLY`)'),
         queryParam('search', 'Tìm theo tên người thực hiện, mã trường, lý do hoặc Địa chỉ IP (`ipAddress`)')
       ]
     })

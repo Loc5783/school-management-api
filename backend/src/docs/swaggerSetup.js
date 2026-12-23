@@ -13,7 +13,7 @@ const swaggerUi = require('swagger-ui-express');
 const { introspectAllDatabaseModels } = require('./mongooseSchemaConverter');
 const { isStrictProductionMode } = require('../config/productionSecurityGuard');
 const { verifySaasToken } = require('../saas/utils/saasJwt');
-const { SWAGGER_UI_OPTIONS } = require('./swaggerUiTheme');
+const { CUSTOM_SWAGGER_JS, SWAGGER_UI_OPTIONS } = require('./swaggerUiTheme');
 const {
   OPENAPI_TAGS,
   OPENAPI_SECURITY_SCHEMES,
@@ -186,10 +186,18 @@ const attachSwaggerDocs = (app) => {
     });
   };
 
+  const sendCustomSwaggerJs = (req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.status(200).send(CUSTOM_SWAGGER_JS);
+  };
+
   app.get('/api-docs.json', swaggerProductionGateMiddleware, sendOpenApiJson);
   app.get('/api/openapi.json', swaggerProductionGateMiddleware, sendOpenApiJson);
   app.get('/api/v1/openapi.json', swaggerProductionGateMiddleware, sendOpenApiJson);
   app.get('/api/docs/database', swaggerProductionGateMiddleware, sendDatabaseDictionary);
+  app.get('/api-docs/kindexa-swagger-enhancer.js', swaggerProductionGateMiddleware, sendCustomSwaggerJs);
+  app.get('/api/docs/kindexa-swagger-enhancer.js', swaggerProductionGateMiddleware, sendCustomSwaggerJs);
 
   const setupMiddleware = (req, res, next) => {
     if (!cachedSwaggerUiMiddleware) {

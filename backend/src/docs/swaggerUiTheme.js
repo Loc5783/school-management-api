@@ -2,26 +2,72 @@
 
 /**
  * @fileoverview Giao diện chủ đề Kem Nắng Ấm & Xanh Rừng Kindexa v3.1 cho Swagger UI:
+ * - Tương thích tuyệt đối Content-Security-Policy (`script-src 'self'`) và bộ lọc DOMPurify của Swagger UI v5.
  * - Khóa hoàn toàn xung đột `html.dark-mode` trên Windows/macOS Dark Mode để độ tương phản chữ luôn đạt chuẩn WCAG AA.
- * - Thanh điều hướng cố định (Sticky Topbar) và ô lọc nhanh tiếng Việt.
+ * - Bổ sung `<meta name="viewport">`, Sticky Topbar và ô lọc nhanh tiếng Việt.
  */
 
 const CUSTOM_SWAGGER_JS = `
 (function () {
+  function ensureMobileViewportMeta() {
+    if (!document.querySelector('meta[name="viewport"]')) {
+      var meta = document.createElement('meta');
+      meta.name = 'viewport';
+      meta.content = 'width=device-width, initial-scale=1';
+      document.head.appendChild(meta);
+    }
+  }
+
   function enforceCleanLightTheme() {
     var root = document.documentElement;
     if (root && root.classList.contains('dark-mode')) {
       root.classList.remove('dark-mode');
     }
   }
-  enforceCleanLightTheme();
-  try {
-    var obs = new MutationObserver(enforceCleanLightTheme);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  } catch (e) {}
+
+  function hydrateHeroClassesAfterDomPurify() {
+    var md = document.querySelector('.swagger-ui .info .description .renderedMarkdown');
+    if (!md) return;
+    var topDivs = Array.prototype.filter.call(md.children, function (el) {
+      return el.tagName === 'DIV';
+    });
+    if (topDivs[0] && !topDivs[0].classList.contains('hn-overview-subtitle')) {
+      topDivs[0].classList.add('hn-overview-subtitle');
+    }
+    if (topDivs[1] && !topDivs[1].classList.contains('hn-stat-strip')) {
+      topDivs[1].classList.add('hn-stat-strip');
+      Array.prototype.forEach.call(topDivs[1].children, function (chip) {
+        if (chip.tagName === 'DIV') {
+          chip.classList.add('hn-stat-chip');
+          var spans = chip.querySelectorAll('span');
+          if (spans[0]) spans[0].classList.add('hn-stat-num');
+          if (spans[1]) spans[1].classList.add('hn-stat-lbl');
+        }
+      });
+    }
+    if (topDivs[2] && !topDivs[2].classList.contains('hn-quick-links')) {
+      topDivs[2].classList.add('hn-quick-links');
+      var links = topDivs[2].querySelectorAll('a');
+      Array.prototype.forEach.call(links, function (a, idx) {
+        a.classList.add('hn-quick-btn');
+        if (idx === 0) a.classList.add('hn-quick-btn-primary');
+      });
+    }
+    var detailsList = md.querySelectorAll('details');
+    Array.prototype.forEach.call(detailsList, function (det) {
+      det.classList.add('hn-guide-card');
+      var bodyDiv = det.querySelector(':scope > div');
+      if (bodyDiv) bodyDiv.classList.add('hn-guide-body');
+      var tbl = det.querySelector('table');
+      if (tbl) tbl.classList.add('hn-zone-table');
+    });
+  }
 
   function enhanceSwaggerDom() {
+    ensureMobileViewportMeta();
     enforceCleanLightTheme();
+    hydrateHeroClassesAfterDomPurify();
+
     if (!document.getElementById('hn-swagger-navbar')) {
       var bar = document.createElement('div');
       bar.id = 'hn-swagger-navbar';
@@ -32,32 +78,70 @@ const CUSTOM_SWAGGER_JS = `
             '<span><strong>Kindexa v3.1</strong> · Cổng Tài liệu OpenAPI, Webhook/RFID &amp; Từ điển Database</span>' +
           '</div>' +
           '<div class="hn-nav-actions">' +
-            '<a href="#/" onclick="window.scrollTo({top:0,behavior:\\'smooth\\'});return false;">Danh sách API</a>' +
-            '<a href="#models" onclick="var m=document.querySelector(\\'.swagger-ui section.models\\');if(m){m.scrollIntoView({behavior:\\'smooth\\'});}return false;">Bảng Database (Schemas)</a>' +
+            '<a href="#/" id="hn-nav-api-top">Danh sách API</a>' +
+            '<a href="#models" id="hn-nav-db-models">Bảng Database (Schemas)</a>' +
             '<a href="/api-docs.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>' +
             '<a href="/dashboard">Về Trang Quản Trị ↗</a>' +
           '</div>' +
         '</div>';
       document.body.insertBefore(bar, document.body.firstChild);
+      var topLink = document.getElementById('hn-nav-api-top');
+      if (topLink) {
+        topLink.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      }
+      var modelsLink = document.getElementById('hn-nav-db-models');
+      if (modelsLink) {
+        modelsLink.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          var m = document.querySelector('.swagger-ui section.models');
+          if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+    }
+
+    var modelsSection = document.querySelector('.swagger-ui section.models');
+    if (modelsSection && !modelsSection.id) {
+      modelsSection.id = 'models';
     }
 
     var filterInput = document.querySelector('.swagger-ui .filter .operation-filter-input');
     if (filterInput && !filterInput.dataset.viReady) {
       filterInput.dataset.viReady = '1';
+      filterInput.id = 'kindexa-swagger-filter';
+      filterInput.name = 'swagger-filter';
+      filterInput.setAttribute('aria-label', 'Lọc nhanh phân hệ API');
       filterInput.placeholder = '🔍 Lọc nhanh theo phân hệ (VD: Webhook, RFID, Hikvision, Chấm công, Học sinh, Bếp ăn, Học phí, SuperAdmin...)';
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      enhanceSwaggerDom();
-      setTimeout(enhanceSwaggerDom, 400);
-      setTimeout(enhanceSwaggerDom, 1200);
-    });
-  } else {
+  ensureMobileViewportMeta();
+  enforceCleanLightTheme();
+  try {
+    var rootObs = new MutationObserver(enforceCleanLightTheme);
+    rootObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  } catch (e) {}
+
+  function bootEnhancer() {
     enhanceSwaggerDom();
-    setTimeout(enhanceSwaggerDom, 400);
-    setTimeout(enhanceSwaggerDom, 1200);
+    try {
+      var uiRoot = document.getElementById('swagger-ui') || document.body;
+      var domObs = new MutationObserver(function () {
+        hydrateHeroClassesAfterDomPurify();
+        enhanceSwaggerDom();
+      });
+      domObs.observe(uiRoot, { childList: true, subtree: true });
+    } catch (e) {}
+    setTimeout(enhanceSwaggerDom, 350);
+    setTimeout(enhanceSwaggerDom, 1100);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootEnhancer);
+  } else {
+    bootEnhancer();
   }
 })();
 `;
@@ -105,44 +189,74 @@ const CUSTOM_SWAGGER_CSS = `
   }
   .swagger-ui .info .title small { background: #237B3D !important; border-radius: 8px !important; padding: 3px 9px !important; top: 0 !important; }
   .swagger-ui .info .title small.version-stamp { background: #D97706 !important; }
-  .hn-overview-subtitle { font-size: 14px; color: #3E5263; line-height: 1.6; margin-bottom: 14px; }
-  .hn-stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; margin: 12px 0 14px; }
-  .hn-stat-chip { background: #FFFDF8; border: 1px solid #DFD3B6; border-radius: 12px; padding: 11px 15px; display: flex; align-items: baseline; gap: 10px; }
-  .hn-stat-num { font-size: 21px; font-weight: 800; color: #1B6B32; }
-  .hn-stat-lbl { font-size: 13px; font-weight: 700; color: #21365A; }
-  .hn-quick-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-  .hn-quick-btn {
+
+  /* Selector cấu trúc chống DOMPurify của Swagger UI v5 xóa class trong info.description */
+  .hn-overview-subtitle, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(1) {
+    font-size: 14px; color: #3E5263; line-height: 1.65; margin-bottom: 14px;
+  }
+  .hn-stat-strip, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(2) {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; margin: 12px 0 14px;
+  }
+  .hn-stat-chip, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(2) > div {
+    background: #FFFDF8; border: 1px solid #DFD3B6; border-radius: 12px; padding: 11px 15px; display: flex; align-items: baseline; gap: 10px;
+  }
+  .hn-stat-num, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(2) > div > span:first-child {
+    font-size: 21px; font-weight: 800; color: #1B6B32;
+  }
+  .hn-stat-lbl, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(2) > div > span:last-child {
+    font-size: 13px; font-weight: 700; color: #21365A;
+  }
+  .hn-quick-links, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(3) {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;
+  }
+  .hn-quick-btn, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(3) > a {
     display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700;
     text-decoration: none !important; background: #FFFDF6; color: #21365A !important; border: 1.5px solid #DFD3B6;
   }
-  .hn-quick-btn:hover { background: #EFFBD9; border-color: #82D62E; color: #165B2B !important; }
-  .hn-quick-btn-primary { background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%); color: #FFFFFF !important; border-color: #1F7337; }
-  .hn-quick-btn-primary:hover { background: linear-gradient(135deg, #237B3D 0%, #165B2B 100%); color: #FFFFFF !important; }
-  details.hn-guide-card { background: #FAF3DF; border: 1px solid #DFD3B6; border-radius: 12px; margin-top: 10px; overflow: hidden; }
-  details.hn-guide-card > summary {
-    padding: 12px 16px; cursor: pointer; font-size: 13.5px; font-weight: 800; color: #183629;
-    user-select: none; list-style: none; display: flex; align-items: center; justify-content: space-between;
+  .hn-quick-btn:hover, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(3) > a:hover {
+    background: #EFFBD9; border-color: #82D62E; color: #165B2B !important;
   }
-  details.hn-guide-card > summary::-webkit-details-marker { display: none; }
-  details.hn-guide-card > summary::after {
-    content: '▾ Mở xem'; font-size: 12px; font-weight: 700; color: #18622D;
+  .hn-quick-btn-primary, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(3) > a:first-child {
+    background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%); color: #FFFFFF !important; border-color: #1F7337;
+  }
+  .hn-quick-btn-primary:hover, .swagger-ui .info .description .renderedMarkdown > div:nth-of-type(3) > a:first-child:hover {
+    background: linear-gradient(135deg, #237B3D 0%, #165B2B 100%); color: #FFFFFF !important;
+  }
+  details.hn-guide-card, .swagger-ui .info .description .renderedMarkdown details {
+    background: #FAF3DF; border: 1px solid #DFD3B6; border-radius: 12px; margin-top: 10px; overflow: hidden;
+  }
+  details.hn-guide-card > summary, .swagger-ui .info .description .renderedMarkdown details > summary {
+    padding: 12px 16px; cursor: pointer; font-size: 13.5px; font-weight: 800; color: #183629;
+    user-select: none; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .swagger-ui .info .description .renderedMarkdown details > summary::-webkit-details-marker { display: none; }
+  .swagger-ui .info .description .renderedMarkdown details > summary::after {
+    content: '▾ Mở xem'; font-size: 12px; font-weight: 700; color: #18622D; white-space: nowrap;
     background: #EFFBD9; border: 1px solid #BCE784; padding: 3px 10px; border-radius: 8px;
   }
-  details.hn-guide-card[open] > summary { border-bottom: 1px solid #DFD3B6; background: #EFFBD9; }
-  details.hn-guide-card[open] > summary::after { content: '▴ Thu gọn'; background: #FFFDF6; }
-  .hn-guide-body { padding: 14px 18px; background: #FFFDF8; font-size: 13.5px; line-height: 1.65; color: #21365A; }
-  .hn-guide-body ol, .hn-guide-body ul { margin: 0 0 10px 18px; padding: 0; }
-  .hn-guide-body li { margin-bottom: 6px; color: #21365A !important; }
-  .hn-response-hint, .hn-tenant-alert {
+  .swagger-ui .info .description .renderedMarkdown details[open] > summary { border-bottom: 1px solid #DFD3B6; background: #EFFBD9; }
+  .swagger-ui .info .description .renderedMarkdown details[open] > summary::after { content: '▴ Thu gọn'; background: #FFFDF6; }
+  .hn-guide-body, .swagger-ui .info .description .renderedMarkdown details > div {
+    padding: 14px 18px; background: #FFFDF8; font-size: 13.5px; line-height: 1.72; color: #21365A;
+  }
+  .swagger-ui .info .description .renderedMarkdown details > div > div {
     margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: #EFFBD9; border: 1px solid #BCE784; color: #165B2B; font-size: 13px;
   }
-  .hn-tenant-alert { background: #FFF5CC; border-color: #F2CE68; color: #784B00; }
-  .hn-zone-table { width: 100%; border-collapse: collapse; margin: 8px 0; border: 1px solid #DFD3B6; border-radius: 10px; overflow: hidden; }
-  .hn-zone-table th { background: #F5EDD8 !important; color: #183629 !important; font-weight: 800 !important; padding: 10px 12px !important; text-align: left; border-bottom: 1px solid #DFD3B6 !important; font-size: 13px !important; }
-  .hn-zone-table td { padding: 9px 12px !important; border-bottom: 1px solid #ECE3CC !important; color: #21365A !important; font-size: 13px !important; background: #FFFDF8 !important; }
-  .hn-zone-count { display: inline-block; background: #EFFBD9; border: 1px solid #BCE784; color: #18622D; font-weight: 800; font-size: 12px; padding: 2px 9px; border-radius: 999px; }
-  .swagger-ui .markdown code, .swagger-ui .renderedMarkdown code, .hn-guide-body code {
-    background: #EFFBD9 !important; color: #165B2B !important; padding: 2px 6px !important;
+  .hn-zone-table, .swagger-ui .info .description .renderedMarkdown table {
+    width: 100%; border-collapse: collapse; margin: 8px 0; border: 1px solid #DFD3B6; border-radius: 10px; overflow: hidden;
+  }
+  .swagger-ui .info .description .renderedMarkdown table th {
+    background: #F5EDD8 !important; color: #183629 !important; font-weight: 800 !important; padding: 10px 12px !important; text-align: left; border-bottom: 1px solid #DFD3B6 !important; font-size: 13px !important;
+  }
+  .swagger-ui .info .description .renderedMarkdown table td {
+    padding: 9px 12px !important; border-bottom: 1px solid #ECE3CC !important; color: #21365A !important; font-size: 13px !important; background: #FFFDF8 !important;
+  }
+
+  /* Giãn dòng danh sách & thẻ <code> để huy hiệu xanh không dính nhau giữa 2 dòng liên tiếp */
+  .swagger-ui .renderedMarkdown p, .swagger-ui .markdown p { font-size: 13.5px !important; line-height: 1.7 !important; color: #21365A !important; }
+  .swagger-ui .renderedMarkdown li, .swagger-ui .markdown li { font-size: 13.5px !important; line-height: 1.82 !important; margin-bottom: 6px !important; color: #21365A !important; }
+  .swagger-ui .markdown code, .swagger-ui .renderedMarkdown code {
+    background: #EFFBD9 !important; color: #165B2B !important; padding: 1px 6px !important;
     border-radius: 6px !important; font-size: 12.5px !important; font-weight: 700 !important; border: 1px solid #C5E99B !important;
   }
   .swagger-ui .scheme-container {
@@ -191,7 +305,7 @@ const CUSTOM_SWAGGER_CSS = `
 const SWAGGER_UI_OPTIONS = {
   customSiteTitle: 'Tài liệu API, Webhook/RFID & Database v3.1 — Kindexa School Management',
   customCss: CUSTOM_SWAGGER_CSS,
-  customJsStr: CUSTOM_SWAGGER_JS,
+  customJs: './kindexa-swagger-enhancer.js',
   swaggerOptions: {
     docExpansion: 'none',
     defaultModelsExpandDepth: 1,

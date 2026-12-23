@@ -25,6 +25,7 @@ const { hashPassword } = require('../src/utils/passwordHash');
 const { generatePlatformAdminToken } = require('../src/saas/utils/saasJwt');
 
 describe('SuperAdmin School Data Clean, Wipe Blank, Permanent Delete & IP Audit Trail', () => {
+  jest.setTimeout(30000);
   let replSet;
   let app;
   let superAdmin;

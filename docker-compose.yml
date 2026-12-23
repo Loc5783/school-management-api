@@ -67,6 +67,7 @@ services:
       ALLOW_STANDALONE_MONGODB: "${ALLOW_STANDALONE_MONGODB:-false}"
       SAAS_MODE: "${SAAS_MODE:-phase1e}"
       TRUST_PROXY: "${TRUST_PROXY:-1}"
+      ENABLE_SWAGGER_DOCS: "${ENABLE_SWAGGER_DOCS:-false}"
       CORS_ORIGINS: "${CORS_ORIGINS:-https://chaosin3d.io.vn,https://www.chaosin3d.io.vn,http://chaosin3d.io.vn,http://www.chaosin3d.io.vn,http://localhost:5001,http://localhost:5173}"
     ports:
       # Mặc định mở 0.0.0.0:5001 để tương thích cả Nginx trên Host, Cloudflare Tunnel (cloudflared container),

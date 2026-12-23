@@ -178,12 +178,13 @@ describe('Swagger / OpenAPI 3.0.3 Completeness & Webhook/RFID Spec Verification'
     expect(missing).toEqual([]);
   });
 
-  test('5. HTTP endpoints /api-docs, /api-docs.json, /api/openapi.json & /api/docs/database respond 200', async () => {
-    const [jsonRes, aliasRes, dbRes, uiRes] = await Promise.all([
+  test('5. HTTP endpoints /api-docs, /api-docs.json, /api/openapi.json & /api/docs/database respond 200 and obey strict CSP', async () => {
+    const [jsonRes, aliasRes, dbRes, uiRes, jsRes] = await Promise.all([
       request(app).get('/api-docs.json'),
       request(app).get('/api/openapi.json'),
       request(app).get('/api/docs/database'),
-      request(app).get('/api-docs/')
+      request(app).get('/api-docs/'),
+      request(app).get('/api-docs/kindexa-swagger-enhancer.js')
     ]);
 
     expect(jsonRes.status).toBe(200);
@@ -195,6 +196,12 @@ describe('Swagger / OpenAPI 3.0.3 Completeness & Webhook/RFID Spec Verification'
     expect(dbRes.body.totalZones).toBe(7);
     expect(uiRes.status).toBe(200);
     expect(uiRes.text).toContain('swagger-ui');
+    expect(uiRes.text).toContain('./kindexa-swagger-enhancer.js');
+    // Chống vi phạm Content-Security-Policy (script-src 'self'): không được có thẻ <script> inline không có src
+    expect(uiRes.text).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i);
+    expect(jsRes.status).toBe(200);
+    expect(jsRes.headers['content-type']).toMatch(/javascript/);
+    expect(jsRes.text).not.toContain('onclick=');
   });
 
   test('6. All newly created/refactored Swagger doc files strictly obey AGENTS.md <= 350 lines limit', () => {

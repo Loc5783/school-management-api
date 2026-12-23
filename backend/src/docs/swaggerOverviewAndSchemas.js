@@ -163,17 +163,17 @@ const OPENAPI_SHARED_SCHEMAS = {
   SuperAdminSchoolPurgeRequest: {
     title: 'Yêu cầu Dọn dữ liệu / Xóa trắng / Xóa vĩnh viễn Trường (SuperAdmin)',
     type: 'object',
-    required: ['schoolIds', 'mode', 'confirmText', 'password', 'reason'],
+    required: ['schoolIds', 'mode', 'confirmText', 'superAdminPassword', 'reason'],
     properties: {
       schoolIds: { type: 'array', items: { type: 'string' }, example: ['674580a1b2c3d4e5f6000001'] },
       mode: {
         type: 'string',
-        enum: ['CLEAN_OPERATIONAL_DATA', 'WIPE_SCHOOL_BLANK', 'DELETE_SCHOOL_PERMANENTLY'],
-        example: 'CLEAN_OPERATIONAL_DATA'
+        enum: ['CLEAN_TRANSACTIONS', 'WIPE_BLANK', 'DELETE_SCHOOL'],
+        example: 'CLEAN_TRANSACTIONS'
       },
-      confirmText: { type: 'string', description: 'Mã trường xác nhận (khi chọn 1 trường) hoặc cụm xác nhận hàng loạt', example: 'TRG-DEMO-01' },
-      password: { type: 'string', format: 'password', description: 'Mật khẩu chính chủ SuperAdmin đang đăng nhập' },
-      reason: { type: 'string', minLength: 10, description: 'Lý do bắt buộc lưu vào Nhật ký Kiểm toán kèm IP & Thời gian GMT+7', example: 'Dọn dữ liệu chạy thử nghiệm trước khi bàn giao vận hành chính thức.' }
+      confirmText: { type: 'string', description: 'Mã trường xác nhận (khi chọn 1 trường) hoặc `XOA TRANG` khi dọn/xóa trắng hàng loạt', example: 'TRG-DEMO-01' },
+      superAdminPassword: { type: 'string', format: 'password', description: 'Mật khẩu chính chủ SuperAdmin đang đăng nhập' },
+      reason: { type: 'string', minLength: 5, description: 'Lý do bắt buộc lưu vào Nhật ký Kiểm toán kèm IP & Thời gian GMT+7', example: 'Dọn dữ liệu chạy thử nghiệm trước khi bàn giao vận hành chính thức.' }
     }
   }
 };
@@ -198,10 +198,10 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary, totalOperations) => 
   return [
     '<div class="hn-overview-subtitle">Tài liệu kỹ thuật chính thức dành cho lập trình viên <strong>Backend, Frontend, Mobile &amp; Kỹ thuật Phần cứng</strong> tích hợp nền tảng SaaS <strong>Quản lý Trường Mầm non Đa Trường &amp; Đa Phân hiệu (Kindexa v3.1)</strong>.</div>',
     '<div class="hn-stat-strip">',
-    `  <div class="hn-stat-chip"><span class="hn-stat-num">${OPENAPI_TAGS.length}</span><span class="hn-stat-lbl">Phân hệ API Nghiệp vụ</span></div>`,
-    `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalOperations}</span><span class="hn-stat-lbl">API Endpoints Đặc tả</span></div>`,
-    `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalCollections}</span><span class="hn-stat-lbl">Bảng MongoDB (Schemas)</span></div>`,
-    '  <div class="hn-stat-chip"><span class="hn-stat-num">7</span><span class="hn-stat-lbl">Phân vùng Kiến trúc (Zones)</span></div>',
+    `  <div class="hn-stat-chip"><span class="hn-stat-num">${OPENAPI_TAGS.length}</span> <span class="hn-stat-lbl">Phân hệ API Nghiệp vụ</span></div>`,
+    `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalOperations}</span> <span class="hn-stat-lbl">API Endpoints Đặc tả</span></div>`,
+    `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalCollections}</span> <span class="hn-stat-lbl">Bảng MongoDB (Schemas)</span></div>`,
+    '  <div class="hn-stat-chip"><span class="hn-stat-num">7</span> <span class="hn-stat-lbl">Phân vùng Kiến trúc (Zones)</span></div>',
     '</div>',
     '<div class="hn-quick-links">',
     '  <a class="hn-quick-btn hn-quick-btn-primary" href="/api-docs.json" target="_blank" rel="noreferrer">⬇ Tải OpenAPI JSON (Postman / Apidog)</a>',
