@@ -32,7 +32,7 @@ export default function AdHocPickerFields({ value = EMPTY_ADHOC_PICKER_DRAFT, on
         border: '1px solid #FCD34D'
       }}
     >
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 6 }}>
+      <div className="adhoc-picker-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6 }}>
         <input
           placeholder="Họ tên người đón *"
           value={draft.fullName}
@@ -48,7 +48,7 @@ export default function AdHocPickerFields({ value = EMPTY_ADHOC_PICKER_DRAFT, on
         />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '0.85fr 1.15fr', gap: 6 }}>
+      <div className="adhoc-picker-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6 }}>
         <select
           aria-label="Quan hệ với trẻ"
           value={draft.relationship || 'Người thân'}

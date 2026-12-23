@@ -14,6 +14,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import {
   evaluateDishConflictForStudent,
@@ -1534,8 +1535,7 @@ export default function WeeklyMenuBuilderModal({
                 >
                   Tuần này ({thisMonday.split('-').reverse().slice(0, 2).join('/')})
                 </button>
-                <input
-                  type="date"
+                <DatePickerInput
                   className="wmb-date-input"
                   aria-label="Chọn ngày Thứ Hai của tuần"
                   value={menuForm.startDate}

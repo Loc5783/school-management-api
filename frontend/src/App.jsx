@@ -395,6 +395,7 @@ function App() {
 
             {/* 4. Bếp ăn Bán trú, Cơ sở vật chất & An ninh Cổng */}
             <Route path="/kitchen" element={<RoleRoute roles={['admin', 'chef', 'principal']}><ModuleGateRoute moduleKey="nutrition"><ChefDashboard /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/chef" element={<Navigate to="/kitchen" replace />} />
             <Route path="/nutrition" element={<RoleRoute roles={['admin', 'principal', 'chef', 'teacher', 'accountant', 'parent']}><ModuleGateRoute moduleKey="nutrition"><NutritionManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/facilities" element={<AssetAccessRoute><ModuleGateRoute moduleKey="procurement"><AssetManagement /></ModuleGateRoute></AssetAccessRoute>} />
             <Route path="/assets" element={<Navigate to="/facilities" replace />} />

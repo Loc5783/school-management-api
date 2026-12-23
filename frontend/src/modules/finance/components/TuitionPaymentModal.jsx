@@ -88,11 +88,12 @@ export default function TuitionPaymentModal({
             </button>
             <button
               type="button"
-              className="button button-secondary"
+              className="button button-secondary modal-close-btn"
+              aria-label="Đóng hộp thoại"
               onClick={onClose}
               disabled={paymentSubmitting}
             >
-              Đóng
+              <Icon name="close" size={18} />
             </button>
           </div>
         </header>

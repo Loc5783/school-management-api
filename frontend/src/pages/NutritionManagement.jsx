@@ -15,6 +15,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import SkeletonState from '../components/ui/SkeletonState';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
@@ -2777,8 +2778,7 @@ export default function NutritionManagement() {
                     >
                       {isRegularTeacher || isParent ? 'Tuần tới →' : '★ Tuần tới (Làm trước 1 tuần)'}
                     </button>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       aria-label="Chọn ngày trong tuần"
                       value={selectedWeekStart}
                       onChange={(e) => {
@@ -6212,8 +6212,7 @@ export default function NutritionManagement() {
 
                   <label>
                     Hạn sử dụng / Ngày bắt buộc tiêu hủy *
-                    <input
-                      type="date"
+                    <DatePickerInput
                       required
                       min={dateToInput(new Date())}
                       max={

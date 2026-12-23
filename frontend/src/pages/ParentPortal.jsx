@@ -541,7 +541,10 @@ export default function ParentPortal() {
             marginBottom: 14,
           }}
         >
-          <span>Một số mục dữ liệu đang tải chậm, phụ huynh có thể bấm Làm mới để cập nhật đầy đủ.</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 280px" }}>
+            <span className="notice-icon" aria-hidden="true" style={{ width: 22, height: 22, borderRadius: "50%", background: "#D97706", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12, flexShrink: 0 }}>!</span>
+            <span style={{ color: "#78350F", fontSize: 13.5, fontWeight: 600 }}>Một số mục dữ liệu đang tải chậm, phụ huynh có thể bấm Làm mới để cập nhật đầy đủ.</span>
+          </div>
           <button
             type="button"
             className="button button-secondary"
@@ -649,7 +652,15 @@ export default function ParentPortal() {
 
             <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
               <span className="student-status enrolled">
-                {child.status === "enrolled" ? "Đang theo học" : child.status}
+                {{
+                  enrolled: "Đang theo học",
+                  active: "Đang theo học",
+                  pending_admission: "Chờ nhập học",
+                  temporarily_absent: "Tạm nghỉ / Bảo lưu",
+                  withdrawn: "Đã thôi học",
+                  transferred: "Đã chuyển trường",
+                  graduated: "Đã tốt nghiệp",
+                }[child.status] || "Đang theo học"}
               </span>
               <img
                 className="hn-banner-mascot-art"

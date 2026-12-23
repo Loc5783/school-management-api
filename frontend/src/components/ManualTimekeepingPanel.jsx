@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import AppShell from './AppShell';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import { createCorrectionRequest, getMyTimekeeping } from '../api/timekeeping';
 
 const formatDate = (value) => new Date(value).toLocaleDateString('vi-VN', {
@@ -104,8 +105,7 @@ export default function ManualTimekeeping({ embedded = false, allowCorrectionFor
               <div className="tk-form-row-3">
                 <label>
                   Ngày làm việc *
-                  <input
-                    type="date"
+                  <DatePickerInput
                     max={today()}
                     value={form.workDate}
                     onChange={(event) => setForm({ ...form, workDate: event.target.value })}

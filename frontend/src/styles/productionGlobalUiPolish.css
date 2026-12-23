@@ -1,0 +1,340 @@
+/**
+ * @fileoverview Chuẩn hóa giao diện vận hành toàn diện Production (`productionGlobalUiPolish.css`).
+ * Khắc phục đồng bộ cho cả 9 vai trò (SuperAdmin, Admin, Hiệu trưởng, HR, Kế toán, Bếp, Giáo viên, Bảo vệ, Phụ huynh):
+ * 1. Nút đóng `×` Modal không bị bóp SVG (8px) và không bao giờ rơi dòng / tràn mép phải trên Mobile 375px.
+ * 2. Tiêu đề Topbar trên Mobile 375px không bị bóp 37px ("B...\nC...") bởi nhãn phân hiệu.
+ * 3. Banner `.notice` không ép câu cảnh báo thành vòng tròn 17x17px.
+ * 4. Độ tương phản chữ WCAG AA (>= 4.5:1), khôi phục cỡ chữ nút >= 13.5px và cân đối lưới thẻ / bảng 1440px.
+ */
+
+/* 1. Bảo vệ Banner `.notice` không bóp thẻ <span> chứa nội dung dài thành vòng tròn 17px */
+.notice > span:first-child:only-of-type,
+.notice.notice-warning > span:first-child:not(.notice-icon) {
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  display: inline !important;
+  font-weight: 600 !important;
+}
+
+/* 2. Chuẩn hóa nút đóng `×` trên toàn bộ Modal (Desktop & Mobile) */
+.modal-close-btn,
+.kx-modal-close-x,
+.modal-close-x {
+  padding: 0 !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  border-radius: 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  line-height: 1 !important;
+}
+
+.modal-close-btn svg,
+.kx-modal-close-x svg,
+.modal-close-x svg {
+  width: 18px !important;
+  height: 18px !important;
+  flex-shrink: 0 !important;
+}
+
+/* 3. Chuẩn hóa Label, Select, Checkbox bên trong Modal để không bị inline-squish hoặc tràn cột Grid */
+.account-modal-card form label:not(.sa-purge-school-chip):not(.pickup-active) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.student-form label:has(> input[type='checkbox']),
+.account-modal-card form label:has(> input[type='checkbox']),
+label.pickup-active {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  text-align: left !important;
+}
+
+.student-form label:has(> input[type='checkbox']) > input[type='checkbox'],
+.account-modal-card form label:has(> input[type='checkbox']) > input[type='checkbox'] {
+  width: 18px !important;
+  height: 18px !important;
+  min-height: 18px !important;
+  margin: 2px 0 0 !important;
+  flex-shrink: 0 !important;
+}
+
+.account-modal-card select,
+.account-modal-card input:not([type='checkbox']):not([type='radio']),
+.student-form select,
+.student-form input:not([type='checkbox']):not([type='radio']) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* 4. Khôi phục cỡ chữ nút bấm chuẩn (>= 13.5px) & Độ tương phản chữ WCAG AA (>= 4.5:1) */
+.button:not(.sa-mini-icon-btn):not(.modal-close-btn),
+button.button:not(.sa-mini-icon-btn):not(.modal-close-btn) {
+  font-size: 13.5px;
+}
+
+.sidebar-logout {
+  background: #C81E1E !important;
+  color: #FFFFFF !important;
+}
+
+.notification-count {
+  background: #BE123C !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+
+.topbar-profile-avatar,
+.topbar-avatar-superadmin {
+  background: #1B6B32 !important;
+  color: #FFFFFF !important;
+}
+
+.topbar-profile-role {
+  font-size: 11.5px !important;
+}
+
+/* Huy hiệu bước chưa kích hoạt trên Wizard Tạo kỳ thu tiền (/finance?tab=create) */
+.finance-step-badge:not(.is-active),
+.finance-wizard-step:not(.is-active) > span:first-child,
+[class*='step']:not(.active):not(.is-active) > span[style*='203, 213, 225'],
+.finance-create-steps button:not(.active):not(.is-active) span:first-child {
+  color: #1E293B !important;
+}
+
+.classroom-summary-grid small,
+.accounting-report-metrics small,
+.cashbook-summary small,
+.kx-vi-picker-text.is-placeholder,
+.sa-purge-footer-note,
+.student-form small {
+  color: #475569 !important;
+}
+
+.report-status.present {
+  color: #166534 !important;
+  background: #DCFCE7 !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+}
+
+/* 5. Cân đối các lưới thẻ (Card Grids) & Form bị hẹp/lệch trên Desktop */
+@media (min-width: 1100px) {
+  .bgh-approval-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 960px) {
+  .accounting-report-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+.sa-quick-support-grid,
+.sa-target-school-grid {
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)) !important;
+}
+
+.guard-workspace {
+  align-items: start !important;
+}
+
+.guard-search input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  width: 100% !important;
+  padding: 4px 6px !important;
+}
+
+.pickup-picker-form {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+
+.kanban-column .adhoc-picker-row {
+  grid-template-columns: 1fr !important;
+}
+
+.kx-vi-picker-btn {
+  white-space: nowrap;
+}
+
+.parent-priority-card,
+.parent-settings-card {
+  justify-content: flex-start !important;
+}
+
+/* 6. Tối ưu mật độ cột Bảng dữ liệu trên màn hình Laptop/Desktop phổ biến (1280px – 1520px) */
+@media (min-width: 1024px) and (max-width: 1520px) {
+  .sa-clean-table th,
+  .sa-clean-table td,
+  .classroom-table th,
+  .classroom-table td,
+  .finance-table th,
+  .finance-table td {
+    padding: 10px 10px !important;
+    font-size: 12.8px;
+  }
+
+  .sa-clean-table th:first-child,
+  .sa-clean-table td:first-child {
+    min-width: 195px;
+  }
+
+  .sa-webhook-cell-box code {
+    max-width: 185px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+    vertical-align: bottom;
+  }
+}
+
+/* 7. Chuẩn hóa toàn diện giao diện Mobile (<= 768px & <= 640px — chống tràn ngang & bảo vệ nút × Modal) */
+@media (max-width: 768px) {
+  .topbar-title-inline {
+    flex-wrap: wrap !important;
+    row-gap: 6px !important;
+  }
+
+  .topbar-title-slot {
+    min-width: 0 !important;
+    flex: 1 1 calc(100% - 56px) !important;
+  }
+
+  .topbar-title-slot h1,
+  .topbar h1 {
+    font-size: 17.5px !important;
+    line-height: 1.28 !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+  }
+
+  .tenant-campus-pill {
+    max-width: 100% !important;
+    font-size: 11.5px !important;
+  }
+
+  .hik-toolbar,
+  .list-toolbar {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .account-modal-backdrop,
+  .modal-backdrop,
+  .report-modal-backdrop {
+    padding: 12px !important;
+    box-sizing: border-box !important;
+  }
+
+  .account-modal-card,
+  .classroom-modal,
+  .kx-fin-modal,
+  .asset-modal,
+  .report-modal,
+  .kx-ts-modal-card,
+  .cashbook-modal,
+  .hr-modal {
+    width: 100% !important;
+    max-width: calc(100vw - 24px) !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    box-sizing: border-box !important;
+  }
+
+  .account-modal-card:not([style*='padding: 0']) {
+    padding: 20px !important;
+  }
+
+  .kx-fin-modal-header,
+  .kx-fin-modal-body {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+
+  /* Neo cố định nút đóng × ở góc trên phải trên mọi loại Modal khi màn hình hẹp */
+  .account-modal-header,
+  .kx-fin-modal-header,
+  .cashbook-modal-heading,
+  .classroom-modal > .card-heading,
+  .hr-modal > .card-heading,
+  .hr-modern-modal-hero,
+  .report-modal > header {
+    position: relative !important;
+    flex-wrap: wrap !important;
+    padding-right: 52px !important;
+  }
+
+  .account-modal-header .modal-close-btn,
+  .kx-fin-modal-header .modal-close-btn,
+  .cashbook-modal-heading .modal-close-btn,
+  .classroom-modal > .card-heading .kx-modal-close-x,
+  .classroom-modal > .card-heading .modal-close-btn,
+  .hr-modal > .card-heading .modal-close-btn,
+  .hr-modern-modal-hero .modal-close-btn,
+  .report-modal > header .modal-close-btn {
+    position: absolute !important;
+    top: 12px !important;
+    right: 12px !important;
+  }
+
+  .hr-modern-modal-hero {
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+
+  .hr-modern-hero-top,
+  .hr-modern-identity,
+  .hr-modern-hero-actions,
+  .hr-modern-tabs {
+    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .hr-modern-hero-actions {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+  }
+
+  .pickup-picker-form,
+  .kitchen-req-item-row {
+    grid-template-columns: 1fr !important;
+  }
+
+  .sa-purge-footer > div {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .sa-purge-footer .button {
+    flex: 1 1 100%;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
+}

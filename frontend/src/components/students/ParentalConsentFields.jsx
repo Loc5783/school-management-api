@@ -2,6 +2,8 @@
  * Khối nhập thông tin bằng chứng Đồng thuận Xử lý Dữ liệu Trẻ em của Cha/Mẹ/Người giám hộ — [P0-7].
  * Tách rõ: Người đồng ý, Quan hệ với trẻ, Hình thức đồng thuận, Thời điểm ký & Tệp/Mã bằng chứng.
  */
+import DatePickerInput from '../ui/DatePickerInput';
+
 export default function ParentalConsentFields({
   consented,
   onToggleConsented,
@@ -108,8 +110,7 @@ export default function ParentalConsentFields({
 
           <label style={{ fontSize: 12.5, fontWeight: 700 }}>
             Ngày ký đồng thuận
-            <input
-              type="date"
+            <DatePickerInput
               value={value.consentedDate || ''}
               onChange={(e) => update({ consentedDate: e.target.value })}
             />

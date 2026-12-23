@@ -2,6 +2,7 @@
  * @fileoverview Hộp thoại Hiệu chỉnh giờ công (HR/BGH) & Gửi đơn bổ sung công cá nhân (`TimesheetDayActionModals.jsx`).
  */
 import { createPortal } from 'react-dom';
+import Icon from '../../../components/Icon';
 
 const SHIFT_PRESETS = [
   { label: 'Cả ngày (07:30 – 17:00)', checkIn: '07:30', checkOut: '17:00' },
@@ -22,13 +23,20 @@ export function OverrideDayModal({
   if (!editingDay) return null;
   return createPortal(
     <div className="modal-backdrop" role="presentation">
-      <section className="kx-ts-modal-card" role="dialog" aria-modal="true">
-        <h3 style={{ margin: '0 0 4px', color: '#13261C' }}>
-          Hiệu chỉnh giờ công ngày {editingDay.dayLabel}
-        </h3>
-        <p style={{ margin: '0 0 12px', fontSize: 13, color: '#3B4E44' }}>
-          Nhân sự: <strong>{employeeRow?.fullName}</strong> ({employeeRow?.employeeCode})
-        </p>
+      <section className="kx-ts-modal-card" role="dialog" aria-modal="true" style={{ position: 'relative' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div>
+            <h3 style={{ margin: '0 0 4px', color: '#13261C' }}>
+              Hiệu chỉnh giờ công ngày {editingDay.dayLabel}
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#3B4E44' }}>
+              Nhân sự: <strong>{employeeRow?.fullName}</strong> ({employeeRow?.employeeCode})
+            </p>
+          </div>
+          <button type="button" className="button button-secondary modal-close-btn" aria-label="Đóng hộp thoại" disabled={submitting} onClick={onClose}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
         <div className="kx-ts-preset-chips">
           {SHIFT_PRESETS.map((p) => (
             <button
@@ -100,13 +108,20 @@ export function CorrectionRequestModal({
   if (!correctionDay) return null;
   return createPortal(
     <div className="modal-backdrop" role="presentation">
-      <section className="kx-ts-modal-card" role="dialog" aria-modal="true">
-        <h3 style={{ margin: '0 0 4px', color: '#13261C' }}>
-          Gửi đơn bổ sung công ngày {correctionDay.dayLabel}
-        </h3>
-        <p style={{ margin: '0 0 12px', fontSize: 13, color: '#3B4E44' }}>
-          Đơn sẽ gửi tới bộ phận Nhân sự (HR) / Ban Giám hiệu phê duyệt để tự động cộng công.
-        </p>
+      <section className="kx-ts-modal-card" role="dialog" aria-modal="true" style={{ position: 'relative' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div>
+            <h3 style={{ margin: '0 0 4px', color: '#13261C' }}>
+              Gửi đơn bổ sung công ngày {correctionDay.dayLabel}
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#3B4E44' }}>
+              Đơn sẽ gửi tới bộ phận Nhân sự (HR) / Ban Giám hiệu phê duyệt để tự động cộng công.
+            </p>
+          </div>
+          <button type="button" className="button button-secondary modal-close-btn" aria-label="Đóng hộp thoại" disabled={submitting} onClick={onClose}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
         {modalErr && <div className="form-error" style={{ marginBottom: 10 }}>{modalErr}</div>}
         <form onSubmit={onSubmit} style={{ display: 'grid', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 10 }}>
@@ -142,7 +157,7 @@ export function CorrectionRequestModal({
           </label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="button button-secondary" onClick={onClose} disabled={submitting}>
-              Đóng
+              Hủy
             </button>
             <button type="submit" className="button button-primary" disabled={submitting}>
               {submitting ? 'Đang gửi...' : 'Gửi duyệt bổ sung'}

@@ -6,6 +6,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import StudentPagination from '../components/StudentPagination';
 import { getVietnamToday } from '../utils/dateHelpers';
 import { getStoredUser } from '../utils/storage';
@@ -166,8 +167,7 @@ export default function AttendanceAbsenceReport() {
         <div className="student-filter-grid" style={{ alignItems: 'end' }}>
           <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
             Từ ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={filters.startDate}
               onChange={(e) => {
                 setFilters({ ...filters, startDate: e.target.value });
@@ -178,8 +178,7 @@ export default function AttendanceAbsenceReport() {
           </label>
           <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
             Đến ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={filters.endDate}
               onChange={(e) => {
                 setFilters({ ...filters, endDate: e.target.value });

@@ -10,6 +10,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import {
   cancelMealCancellation,
   createMealCancellation,
@@ -312,8 +313,7 @@ export default function ClassMealCancellationModal({
           <div className="form-grid">
             <label>
               Ngày áp dụng cắt suất *
-              <input
-                type="date"
+              <DatePickerInput
                 required
                 min={isPrivileged ? vnNow.dateKey : tomorrowKey}
                 value={targetDateKey}

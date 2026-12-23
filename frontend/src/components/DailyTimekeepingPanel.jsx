@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import { confirmAction } from '../utils/confirmDialog';
 import {
   getDailyTimekeeping,
@@ -287,8 +288,7 @@ export default function DailyTimekeepingPanel() {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, color: '#1E293B' }}>
             <span>Ngày công</span>
-            <input
-              type="date"
+            <DatePickerInput
               value={date}
               onChange={(event) => {
                 setLoading(true);
@@ -528,8 +528,7 @@ export default function DailyTimekeepingPanel() {
 
                 <label className="form-wide">
                   Ngày chấm công *
-                  <input
-                    type="date"
+                  <DatePickerInput
                     required
                     max={localDate()}
                     value={overrideForm.workDate}

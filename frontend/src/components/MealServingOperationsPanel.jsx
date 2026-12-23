@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import {
   confirmReceivedServings,
   getDailyServingPlan,
@@ -204,8 +205,7 @@ export default function MealServingOperationsPanel({
           {!providedDate && (
             <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
               Ngày phục vụ
-              <input
-                type="date"
+              <DatePickerInput
                 value={ownDate}
                 onChange={(event) => {
                   setOwnDate(event.target.value);

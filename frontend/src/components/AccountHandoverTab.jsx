@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import QrCodeImage from './QrCodeImage';
 import StudentPagination from './StudentPagination';
 import {
@@ -296,8 +297,7 @@ export default function AccountHandoverTab({
             <div className="handover-date-inputs">
               <label className="handover-date-field">
                 <span>Cấp từ ngày</span>
-                <input
-                  type="date"
+                <DatePickerInput
                   value={fromDate}
                   max={toDate || undefined}
                   onChange={(e) => {
@@ -310,8 +310,7 @@ export default function AccountHandoverTab({
 
               <label className="handover-date-field">
                 <span>Đến ngày</span>
-                <input
-                  type="date"
+                <DatePickerInput
                   value={toDate}
                   min={fromDate || undefined}
                   onChange={(e) => {

@@ -4,6 +4,7 @@
  * biểu mẫu điều chỉnh, bảng lịch sử biến động và quy trình duyệt / chi hoàn phí.
  */
 import { createPortal } from 'react-dom';
+import Icon from '../../../components/Icon';
 import CurrencyInput from '../../../components/ui/CurrencyInput';
 import DatePickerInput from '../../../components/ui/DatePickerInput';
 import '../styles/financeModals.css';
@@ -90,11 +91,12 @@ export default function TuitionAdjustmentModal({
           <div className="kx-fin-modal-header-actions">
             <button
               type="button"
-              className="button button-secondary"
+              className="button button-secondary modal-close-btn"
+              aria-label="Đóng hộp thoại"
               disabled={adjustmentSubmitting}
               onClick={onClose}
             >
-              Đóng
+              <Icon name="close" size={18} />
             </button>
           </div>
         </header>

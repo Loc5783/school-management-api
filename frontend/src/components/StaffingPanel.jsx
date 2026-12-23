@@ -315,7 +315,9 @@ function StaffingManagementInner({ employees, initialDate }) {
                   {(timetableData?.timetable || []).map((col) => (
                     <th key={col.date} style={{ textAlign: 'center', minWidth: '120px' }}>
                       <span style={{ display: 'block', fontSize: '13px' }}>{shortWeekdays[col.weekday]}</span>
-                      <small style={{ color: '#7a8ba8', fontWeight: 'normal' }}>{col.date.slice(5)}</small>
+                      <small style={{ color: '#475569', fontWeight: 600 }}>
+                        {col.date?.length >= 10 ? `${col.date.slice(8, 10)}/${col.date.slice(5, 7)}` : col.date}
+                      </small>
                       {col.shortages > 0 && (
                         <span style={{ display: 'block', fontSize: '10px', color: '#b14955', fontWeight: 800 }}>
                           Thiếu {col.shortages}
@@ -794,11 +796,11 @@ function StaffingManagementInner({ employees, initialDate }) {
               </label>
               <label>
                 Hiệu lực từ
-                <input type="date" required value={shiftForm.validFrom} onChange={(e) => setShiftForm({ ...shiftForm, validFrom: e.target.value })} />
+                <DatePickerInput required value={shiftForm.validFrom} onChange={(e) => setShiftForm({ ...shiftForm, validFrom: e.target.value })} />
               </label>
               <label>
                 Đến
-                <input type="date" required min={shiftForm.validFrom} value={shiftForm.validUntil} onChange={(e) => setShiftForm({ ...shiftForm, validUntil: e.target.value })} />
+                <DatePickerInput required min={shiftForm.validFrom} value={shiftForm.validUntil} onChange={(e) => setShiftForm({ ...shiftForm, validUntil: e.target.value })} />
               </label>
               <div className="staffing-checks staffing-full">
                 <strong>Ngày trực trong tuần</strong>

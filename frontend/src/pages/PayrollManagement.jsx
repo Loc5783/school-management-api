@@ -7,6 +7,7 @@ import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { AccountantSalaryConfigModal } from '../modules/timesheet';
 import {
   generatePayroll,
@@ -1011,10 +1012,11 @@ export default function PayrollManagement() {
                   </div>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-secondary modal-close-btn"
+                    aria-label="Đóng hộp thoại"
                     onClick={() => setAdjustingPayroll(null)}
                   >
-                    Đóng
+                    <Icon name="close" size={18} />
                   </button>
                 </div>
 
@@ -1186,11 +1188,12 @@ export default function PayrollManagement() {
                   </div>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-secondary modal-close-btn"
+                    aria-label="Đóng hộp thoại"
                     disabled={Boolean(statusBusyId)}
                     onClick={() => setReviewingPayroll(null)}
                   >
-                    Đóng
+                    <Icon name="close" size={18} />
                   </button>
                 </div>
 
@@ -1289,11 +1292,12 @@ export default function PayrollManagement() {
                   </div>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-secondary modal-close-btn"
+                    aria-label="Đóng hộp thoại"
                     disabled={paySaving}
                     onClick={() => setPayingPayroll(null)}
                   >
-                    Đóng
+                    <Icon name="close" size={18} />
                   </button>
                 </div>
 
@@ -1317,8 +1321,7 @@ export default function PayrollManagement() {
 
                   <label>
                     Ngày chi trả
-                    <input
-                      type="date"
+                    <DatePickerInput
                       required
                       max={schoolToday()}
                       value={payForm.paidDate}
@@ -1365,11 +1368,12 @@ export default function PayrollManagement() {
                   </div>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-secondary modal-close-btn"
+                    aria-label="Đóng hộp thoại"
                     disabled={reopenSaving}
                     onClick={() => setReopeningPayroll(null)}
                   >
-                    Đóng
+                    <Icon name="close" size={18} />
                   </button>
                 </div>
 

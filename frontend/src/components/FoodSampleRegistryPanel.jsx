@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import { getStoredUser } from '../utils/storage';
 import { getEmployees } from '../api/hr';
@@ -1173,8 +1174,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             <h2>Danh sách mẫu thực phẩm lưu trữ &amp; đối chứng 24 giờ</h2>
           </div>
           <div className="classroom-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <input
-              type="date"
+            <DatePickerInput
               aria-label="Lọc theo ngày bữa ăn"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}

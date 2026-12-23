@@ -379,7 +379,9 @@ export function getEffectivePosition(userOrAccount) {
   }
   const explicit = userOrAccount.position || userOrAccount.employeeInfo?.position || '';
   if (explicit && POSITION_LABELS[explicit]) {
-    return explicit;
+    if (!userOrAccount.role || userOrAccount.role === 'admin' || ACCOUNT_ROLE_BY_POSITION[explicit] === userOrAccount.role) {
+      return explicit;
+    }
   }
   return DEFAULT_POSITION_BY_ROLE[userOrAccount.role] || '';
 }

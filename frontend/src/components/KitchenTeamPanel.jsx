@@ -10,6 +10,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import {
   createKitchenStaff,
   deleteKitchenStaff,
@@ -939,16 +940,14 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                   </label>
                   <label>
                     <span className="field-label-inline">Hạn Chứng chỉ VSATTP</span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={form.foodSafetyExpiryDate}
                       onChange={(e) => setForm((p) => ({ ...p, foodSafetyExpiryDate: e.target.value }))}
                     />
                   </label>
                   <label>
                     <span className="field-label-inline">Ngày khám sức khỏe</span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={form.healthCheckDate}
                       onChange={(e) => setForm((p) => ({ ...p, healthCheckDate: e.target.value }))}
                     />
@@ -965,8 +964,7 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                   </label>
                   <label>
                     <span className="field-label-inline">Hạn khám sức khỏe lại</span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={form.healthCheckExpiryDate}
                       onChange={(e) => setForm((p) => ({ ...p, healthCheckExpiryDate: e.target.value }))}
                     />

@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import Icon from '../../../components/Icon';
 import CurrencyInput from '../../../components/ui/CurrencyInput';
 import {
   CASHFLOW_FIELD_LABELS,
@@ -48,11 +49,12 @@ export default function CashbookReconciliationModal({
           </div>
           <button
             type="button"
-            className="button button-secondary"
+            className="button button-secondary modal-close-btn"
+            aria-label="Đóng hộp thoại"
             disabled={saving}
             onClick={onClose}
           >
-            Đóng
+            <Icon name="close" size={18} />
           </button>
         </div>
 

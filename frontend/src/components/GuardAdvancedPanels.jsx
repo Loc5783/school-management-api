@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../api/axiosConfig';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import { confirmAction } from '../utils/confirmDialog';
 import { queueGuardOperation } from '../utils/guardOfflineQueue';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
@@ -778,16 +779,14 @@ export function GuardReportPanel() {
         <div>
           <label>
             Từ ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={range.startDate}
               onChange={(event) => setRange({ ...range, startDate: event.target.value })}
             />
           </label>
           <label>
             Đến ngày
-            <input
-              type="date"
+            <DatePickerInput
               value={range.endDate}
               onChange={(event) => setRange({ ...range, endDate: event.target.value })}
             />

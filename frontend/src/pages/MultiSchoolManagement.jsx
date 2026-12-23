@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
 import { HoaNangBrandMark } from '../components/KindexaBrandAssets';
 import RoleFeatureGuideModal from '../components/RoleFeatureGuideModal';
 import {
@@ -2362,8 +2363,8 @@ export default function MultiSchoolManagement() {
                             </td>
                             <td style={{ whiteSpace: 'nowrap', fontSize: '12.5px' }}>
                               {formatShortDate(s.accountStats?.lastActivityAt)}
-                              <small style={{ display: 'block', color: '#64748b' }}>
-                                {s.accountStats?.activeAccounts || 0} TK active · Webhook: {s.webhook?.totalEvents || 0}
+                              <small style={{ display: 'block', color: '#475569' }}>
+                                {s.accountStats?.activeAccounts || 0} TK hoạt động · Webhook: {s.webhook?.totalEvents || 0}
                               </small>
                             </td>
                             <td>
@@ -3643,8 +3644,7 @@ export default function MultiSchoolManagement() {
 
                     <label>
                       Ngày hết hạn bản quyền (trống = không thời hạn)
-                      <input
-                        type="date"
+                      <DatePickerInput
                         value={createForm.licenseExpiresAt}
                         onChange={(e) => setCreateForm({ ...createForm, licenseExpiresAt: e.target.value })}
                       />
@@ -4100,8 +4100,7 @@ export default function MultiSchoolManagement() {
 
                     <label>
                       Thời hạn bản quyền
-                      <input
-                        type="date"
+                      <DatePickerInput
                         value={editForm.licenseExpiresAt}
                         onChange={(e) => setEditForm({ ...editForm, licenseExpiresAt: e.target.value })}
                       />

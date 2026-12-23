@@ -24,6 +24,7 @@ export default function ParentSettings() {
   const [form, setForm] = useState({ category: 'general', subject: '', message: '' });
 
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [showPwd, setShowPwd] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdState, setPwdState] = useState({ error: '', notice: '' });
 
@@ -141,8 +142,17 @@ export default function ParentSettings() {
           <div>
             <p className="card-kicker">BẢO MẬT TÀI KHOẢN GIA ĐÌNH</p>
             <h2>Đổi mật khẩu đăng nhập</h2>
-            <p>Khuyến nghị đổi mật khẩu mặc định (`12345678`) ngay sau lần đăng nhập đầu tiên để bảo vệ thông tin đón trả bé.</p>
+            <p>Khuyến nghị đặt mật khẩu cá nhân riêng (tối thiểu 10 ký tự) ngay sau khi nhận tài khoản từ nhà trường để bảo vệ thông tin đón trả bé.</p>
           </div>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setShowPwd((v) => !v)}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            <Icon name={showPwd ? 'eyeOff' : 'eye'} size={16} />
+            {showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+          </button>
         </div>
         {pwdState.error && <div className="form-error" style={{ marginBottom: '12px' }}>{pwdState.error}</div>}
         {pwdState.notice && <div className="timekeeping-notice success" style={{ marginBottom: '12px' }}>{pwdState.notice}</div>}
@@ -150,7 +160,7 @@ export default function ParentSettings() {
           <label>
             Mật khẩu hiện tại *
             <input
-              type="password"
+              type={showPwd ? 'text' : 'password'}
               required
               value={pwdForm.currentPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
@@ -160,20 +170,20 @@ export default function ParentSettings() {
           <label>
             Mật khẩu mới *
             <input
-              type="password"
+              type={showPwd ? 'text' : 'password'}
               required
-              minLength={8}
+              minLength={10}
               value={pwdForm.newPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-              placeholder="Tối thiểu 8 ký tự"
+              placeholder="Tối thiểu 10 ký tự an toàn"
             />
           </label>
           <label>
             Nhập lại mật khẩu mới *
             <input
-              type="password"
+              type={showPwd ? 'text' : 'password'}
               required
-              minLength={8}
+              minLength={10}
               value={pwdForm.confirmPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
               placeholder="Xác nhận mật khẩu mới"

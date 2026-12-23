@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import {
   createSupplier,
   deleteSupplier,
@@ -782,8 +783,7 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
 
                     <label>
                       Ngày cấp GCN
-                      <input
-                        type="date"
+                      <DatePickerInput
                         value={form.foodSafetyCert.issuedDate}
                         onChange={(e) =>
                           setForm({
@@ -796,8 +796,7 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
 
                     <label>
                       Ngày hết hạn GCN (Quá ngày này tự động khóa nhập hàng)
-                      <input
-                        type="date"
+                      <DatePickerInput
                         value={form.foodSafetyCert.expiryDate}
                         onChange={(e) =>
                           setForm({

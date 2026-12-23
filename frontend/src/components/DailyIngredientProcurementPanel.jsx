@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import CurrencyInput from './ui/CurrencyInput';
+import DatePickerInput from './ui/DatePickerInput';
 import { confirmAction } from '../utils/confirmDialog';
 import {
   getDailyProcurementPlan,
@@ -689,8 +690,7 @@ export default function DailyIngredientProcurementPanel({
               >
                 Đi chợ Ngày mai ({formatDateVi(tomorrowKey)})
               </button>
-              <input
-                type="date"
+              <DatePickerInput
                 className="ksc-input"
                 aria-label="Chọn ngày đi chợ"
                 value={activeDate}

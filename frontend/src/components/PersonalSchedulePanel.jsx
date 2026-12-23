@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from './AppShell';
 import Icon from './Icon';
+import DatePickerInput from './ui/DatePickerInput';
 import api from '../api/axiosConfig';
 
 const getTodayYmd = () =>
@@ -86,14 +87,12 @@ export default function PersonalSchedulePanel({ embedded = false, onOpenLeave = 
           </button>
           <label style={{ display: 'grid', gap: 5, fontSize: '13.5px', fontWeight: 700, color: '#1B2A38' }}>
             <span>Chọn ngày xem</span>
-            <input
-              type="date"
+            <DatePickerInput
               value={date}
               onChange={(event) => {
                 setDate(event.target.value);
                 setState((old) => ({ ...old, loading: true }));
               }}
-              style={{ fontSize: '14.5px', minHeight: 42, padding: '0 12px' }}
             />
           </label>
         </div>

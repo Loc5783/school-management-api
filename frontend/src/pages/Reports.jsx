@@ -192,10 +192,21 @@ export default function Reports() {
               aria-labelledby="save-report-modal-title"
               onClick={(event) => event.stopPropagation()}
             >
-              <header>
-                <p className="card-kicker">KHO BÁO CÁO</p>
-                <h2 id="save-report-modal-title">Lưu kỳ báo cáo</h2>
-                <p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p>
+              <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div>
+                  <p className="card-kicker">KHO BÁO CÁO</p>
+                  <h2 id="save-report-modal-title">Lưu kỳ báo cáo</h2>
+                  <p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng hộp thoại"
+                  disabled={savingReport}
+                  onClick={() => setShowSaveModal(false)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
               </header>
               <form onSubmit={handleSaveReport} className="report-form">
                 <label>

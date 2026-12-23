@@ -5,7 +5,6 @@ import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import DatePickerInput from '../components/ui/DatePickerInput';
-import QrScanner from '../components/QrScanner';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import StudentPagination from '../components/StudentPagination';
 import { GuardDeliveryPanel, GuardEmergencyPanel, GuardReportPanel } from '../components/GuardAdvancedPanels';
@@ -138,6 +137,7 @@ export default function GuardOperations() {
   const [searchPage, setSearchPage] = useState(1);
   const [studentPagination, setStudentPagination] = useState({ total: 0, totalPages: 1 });
   const [qrResult, setQrResult] = useState(null);
+  const [gateCardCode, setGateCardCode] = useState('');
 
   const load = useCallback(async () => {
     setState((old) => ({ ...old, loading: true, error: '' }));
@@ -506,7 +506,7 @@ export default function GuardOperations() {
     ...(isManager ? [['reports', 'Báo cáo an ninh', 'chart']] : [])
   ], [isGateBoothStaff, isSupervisor, isManager]);
 
-  return <AppShell title={isGateBoothStaff ? 'Trực cổng trường' : 'Giám sát An ninh & Sự cố cổng'} subtitle={isGateBoothStaff ? 'Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn.' : 'Theo dõi tình hình an ninh cổng trường, khách ra vào, sự cố và cảnh báo khẩn cấp.'} actions={<label className="guard-date-filter">Ngày xem<DatePickerInput value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
+  return <AppShell title={isGateBoothStaff ? 'Trực cổng trường' : 'Giám sát An ninh & Sự cố cổng'} subtitle={isGateBoothStaff ? 'Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn.' : 'Theo dõi tình hình an ninh cổng trường, khách ra vào, sự cố và cảnh báo khẩn cấp.'}>
     {state.error && <div className="form-error guard-notice">{state.error}</div>}
     {state.success && <div className="timekeeping-notice success guard-notice">{state.success}</div>}
     {liveScanBanner && (
@@ -514,14 +514,14 @@ export default function GuardOperations() {
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <Icon name="checkCircle" size={18} />
           <div>
-            <strong>Vừa quét khuôn mặt tại cổng: {liveScanBanner.title}</strong>
+            <strong>Vừa ghi nhận tại cổng: {liveScanBanner.title}</strong>
             <div style={{ fontSize: 13.5, marginTop: 2 }}>{liveScanBanner.message}</div>
           </div>
         </div>
         <button type="button" className="button button-secondary" onClick={() => setLiveScanBanner(null)}>Đã rõ</button>
       </div>
     )}
-    <div className="guard-live-toolbar"><span>{navigator.onLine ? (date === localDate() ? 'Dữ liệu tự cập nhật mỗi 30 giây' : 'Đang xem lịch sử — các thao tác ghi nhận chỉ áp dụng hôm nay') : 'Đang mất mạng — thao tác hợp lệ sẽ được lưu tạm trên thiết bị'}{queueState.error ? <b className="guard-offline-count error">Lỗi hàng đợi: {queueState.error.message}</b> : (queueState.count > 0 && <b className="guard-offline-count">{queueState.count} thao tác chờ đồng bộ</b>)}</span>{queueState.count > 0 && !queueState.error && <button className="button button-secondary" disabled={!navigator.onLine || state.saving} onClick={syncOffline}>Đồng bộ ngay</button>}<button className="button button-secondary" disabled={state.loading || !navigator.onLine} onClick={load}>Làm mới dữ liệu</button></div>
+    <div className="guard-live-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}><span>{navigator.onLine ? (date === localDate() ? 'Dữ liệu tự cập nhật mỗi 30 giây' : 'Đang xem lịch sử — các thao tác ghi nhận chỉ áp dụng hôm nay') : 'Đang mất mạng — thao tác hợp lệ sẽ được lưu tạm trên thiết bị'}{queueState.error ? <b className="guard-offline-count error">Lỗi hàng đợi: {queueState.error.message}</b> : (queueState.count > 0 && <b className="guard-offline-count">{queueState.count} thao tác chờ đồng bộ</b>)}</span><div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}><label className="guard-date-filter" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontWeight: 700, fontSize: 13 }}><span>Ngày xem</span><DatePickerInput value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>{queueState.count > 0 && !queueState.error && <button className="button button-secondary" disabled={!navigator.onLine || state.saving} onClick={syncOffline}>Đồng bộ ngay</button>}<button className="button button-secondary" disabled={state.loading || !navigator.onLine} onClick={load}>Làm mới dữ liệu</button></div></div>
     {emergencyMode && (
       <div className="guard-global-emergency" role="region" aria-label="Cảnh báo chế độ khẩn cấp đang bật">
         <span><Icon name="alertCircle" size={20} /></span>
@@ -594,11 +594,33 @@ export default function GuardOperations() {
         <section className="guard-workspace guard-gate-workspace">
           <article className="content-card guard-qr-panel">
             <div className="card-heading">
-              <div><p className="card-kicker">QUÉT NHANH TẠI CỔNG</p><h2>QR học sinh hoặc người đón</h2></div>
-              <span className="history-count">Mã được kiểm tra trên máy chủ</span>
+              <div><p className="card-kicker">THẺ TỪ HỌC SINH &amp; ĐỐI CHIẾU NGƯỜI ĐÓN</p><h2>Quẹt thẻ từ (RFID) hoặc nhập mã học sinh</h2></div>
+              <span className="history-count">Đối chiếu trực tiếp máy chủ</span>
             </div>
-            <div className="guard-qr-layout">
-              <QrScanner onResult={resolveQr} disabled={state.saving || date !== localDate()} />
+            <div className="guard-qr-layout" style={{ gridTemplateColumns: '1fr', gap: 14 }}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = gateCardCode.trim();
+                  if (clean) void resolveQr(clean);
+                }}
+                style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}
+              >
+                <input
+                  value={gateCardCode}
+                  disabled={state.saving || date !== localDate()}
+                  onChange={(e) => setGateCardCode(e.target.value)}
+                  placeholder="Chạm thẻ từ học sinh lên đầu đọc hoặc nhập mã thẻ / mã học sinh..."
+                  style={{ flex: '1 1 260px', height: 42, padding: '0 14px', borderRadius: 10, border: '1.5px solid #D6C8A5', background: '#FFFFFF', fontSize: 14 }}
+                />
+                <button
+                  type="submit"
+                  className="button button-primary"
+                  disabled={state.saving || date !== localDate() || !gateCardCode.trim()}
+                >
+                  <Icon name="card" size={16} /> Đối chiếu thẻ từ
+                </button>
+              </form>
               <div className="guard-qr-result">
                 {qrResult?.type === 'student' && <article style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -650,7 +672,7 @@ export default function GuardOperations() {
                   )}
                   {canOpenPickups && <Link className="button button-primary" to={`/pickups?studentId=${qrResult.pickup.studentId}&qrVerified=1`}>Mở đối chiếu bàn giao</Link>}
                 </article>}
-                {!qrResult && <div className="empty-state compact"><span className="empty-icon"><Icon name="camera" /></span><strong>Chưa có kết quả quét</strong><p>Quét QR hoặc nhập mã để đối chiếu dữ liệu.</p></div>}
+                {!qrResult && <div className="empty-state compact"><span className="empty-icon"><Icon name="card" /></span><strong>Chưa có lượt quẹt thẻ từ</strong><p>Quẹt thẻ từ học sinh hoặc tra cứu theo tên bên dưới để đối chiếu người đón hợp lệ.</p></div>}
               </div>
             </div>
           </article>
@@ -1119,11 +1141,12 @@ export default function GuardOperations() {
               </div>
               <button
                 type="button"
-                className="button button-secondary"
+                className="button button-secondary modal-close-btn"
+                aria-label="Đóng hộp thoại"
                 disabled={state.saving}
                 onClick={() => setInstructionModal({ incident: null, note: '', error: '' })}
               >
-                Đóng
+                <Icon name="close" size={18} />
               </button>
             </div>
 

@@ -1900,11 +1900,9 @@ export default function EmployeeManagement() {
                     <strong style={{ fontSize: 14 }}>Tính lại ngày chấm công đã chốt</strong>
                   </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={selectedRecalcDate}
                       onChange={(e) => setSelectedRecalcDate(e.target.value)}
-                      style={{ padding: '6px 10px', border: '1px solid #ddd', borderRadius: 8 }}
                     />
                     <button type="button" className="button button-primary" disabled={recalculatingDate} onClick={handleRecalculateAttendance}>
                       <Icon name="refresh" size={15} /> {recalculatingDate ? 'Đang tính...' : 'Tính lại công'}
@@ -2389,14 +2387,12 @@ export default function EmployeeManagement() {
                   <label>
                     Ngày khám SK &amp; Ngày hết hạn khám lại
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      <input
-                        type="date"
+                      <DatePickerInput
                         title="Ngày khám sức khỏe gần nhất"
                         value={form.healthLastCheckDate}
                         onChange={(e) => setForm({ ...form, healthLastCheckDate: e.target.value })}
                       />
-                      <input
-                        type="date"
+                      <DatePickerInput
                         title="Ngày hết hạn giấy khám sức khỏe"
                         value={form.healthExpiryDate}
                         onChange={(e) => setForm({ ...form, healthExpiryDate: e.target.value })}
@@ -2425,8 +2421,7 @@ export default function EmployeeManagement() {
 
                   <label>
                     Ngày ký hợp đồng
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={form.contractSignedDate}
                       onChange={(e) => setForm({ ...form, contractSignedDate: e.target.value })}
                     />
@@ -2434,14 +2429,12 @@ export default function EmployeeManagement() {
                   <label>
                     Ngày hiệu lực &amp; Hết hạn HĐ
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      <input
-                        type="date"
+                      <DatePickerInput
                         title="Ngày hiệu lực hợp đồng"
                         value={form.contractStartDate}
                         onChange={(e) => setForm({ ...form, contractStartDate: e.target.value })}
                       />
-                      <input
-                        type="date"
+                      <DatePickerInput
                         title="Ngày hết hạn hợp đồng"
                         value={form.endDate}
                         disabled={form.contractType === 'indefinite'}

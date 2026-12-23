@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Report = require('../models/zone7_reporting/Report');
 const Student = require('../models/zone3_school/Student');
@@ -81,6 +82,21 @@ const getDashboardStats = async (req, res) => {
             ...(effectiveActiveClassIds !== null ? { classroomId: { $in: effectiveActiveClassIds } } : {}),
             ...tenantFilter
         };
+        const aggregateAttendanceFilter = {
+            attendDate: { $gte: today, $lt: tomorrow },
+            ...(effectiveActiveClassIds !== null
+                ? {
+                    classroomId: {
+                        $in: effectiveActiveClassIds
+                            .filter((cid) => mongoose.Types.ObjectId.isValid(String(cid)))
+                            .map((cid) => new mongoose.Types.ObjectId(String(cid)))
+                    }
+                }
+                : {}),
+            ...(tenantFilter.tenantId && mongoose.Types.ObjectId.isValid(String(tenantFilter.tenantId))
+                ? { tenantId: new mongoose.Types.ObjectId(String(tenantFilter.tenantId)) }
+                : tenantFilter)
+        };
 
         // NOTE: Không ghi đè paymentMatch.tenantId bằng chuỗi req.tenantId vì Payment.aggregate không tự ép kiểu sang ObjectId
         const paymentMatch = { paidAt: { $gte: today, $lt: tomorrow }, ...tenantFilter };
@@ -150,7 +166,7 @@ const getDashboardStats = async (req, res) => {
                 .lean(),
             StudentAttendance.countDocuments(attendanceFilter),
             StudentAttendance.aggregate([
-                { $match: attendanceFilter },
+                { $match: aggregateAttendanceFilter },
                 { $group: { _id: '$status', count: { $sum: 1 } } }
             ])
         ]);

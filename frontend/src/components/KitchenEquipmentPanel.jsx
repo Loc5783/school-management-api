@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import CurrencyInput from './ui/CurrencyInput';
+import DatePickerInput from './ui/DatePickerInput';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import {
   approveKitchenRequest,
@@ -650,8 +651,7 @@ export default function KitchenEquipmentPanel({
                   </label>
                   <label>
                     <span className="field-label-inline">Lịch bảo dưỡng kế tiếp</span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={eqForm.nextMaintenanceDate}
                       onChange={(e) => setEqForm((p) => ({ ...p, nextMaintenanceDate: e.target.value }))}
                     />
@@ -740,8 +740,7 @@ export default function KitchenEquipmentPanel({
                   </label>
                   <label>
                     <span className="field-label-inline">Hẹn lịch bảo dưỡng tiếp</span>
-                    <input
-                      type="date"
+                    <DatePickerInput
                       value={maintForm.nextMaintenanceDate}
                       onChange={(e) => setMaintForm((p) => ({ ...p, nextMaintenanceDate: e.target.value }))}
                     />
@@ -832,9 +831,10 @@ export default function KitchenEquipmentPanel({
                   {reqForm.items.map((item, idx) => (
                     <div
                       key={idx}
+                      className="kitchen-req-item-row"
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: '2fr 80px 80px 130px auto',
+                        gridTemplateColumns: 'minmax(160px, 2fr) 76px 76px 130px auto',
                         gap: 8,
                         alignItems: 'center'
                       }}

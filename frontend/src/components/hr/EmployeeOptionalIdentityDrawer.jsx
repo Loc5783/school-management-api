@@ -4,6 +4,7 @@
  */
 
 import { useState } from 'react';
+import DatePickerInput from '../ui/DatePickerInput';
 import {
   ETHNICITY_OPTIONS,
   ID_CARD_ISSUE_PLACE_OPTIONS
@@ -61,8 +62,7 @@ export default function EmployeeOptionalIdentityDrawer({ editingEmployee, form, 
         <>
           <label>
             Ngày tháng năm sinh
-            <input
-              type="date"
+            <DatePickerInput
               value={form.birthDate}
               onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
             />
@@ -97,8 +97,7 @@ export default function EmployeeOptionalIdentityDrawer({ editingEmployee, form, 
           </label>
           <label>
             Ngày cấp CCCD
-            <input
-              type="date"
+            <DatePickerInput
               value={form.idCardIssueDate}
               onChange={(e) => setForm({ ...form, idCardIssueDate: e.target.value })}
             />
