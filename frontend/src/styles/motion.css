@@ -402,14 +402,25 @@
   box-shadow: var(--hn-shadow-sm), var(--hn-rim-light) !important;
 }
 
-/* Giữ nút thao tác trong hàng bảng đứng yên khi rê chuột để không nhảy dòng */
+/* Giữ nút thao tác trong hàng bảng và bên trong hộp thoại Modal đứng yên khi rê chuột (chống giật scrollbar & GPU backdrop-filter) */
 .data-table td .button:hover,
 .data-table td .btn:hover,
 .finance-table td .button:hover,
 .finance-table td .btn:hover,
 .table-modern td .button:hover,
-.table-modern td .btn:hover {
+.table-modern td .btn:hover,
+:is(.modal-backdrop, .account-modal-backdrop, .report-modal-backdrop, .asset-modal-backdrop, .nutrition-modal-backdrop, .hik-modal-backdrop, .audit-modal-backdrop) :is(.button, .btn, .button-primary, .btn-primary, .button-secondary, .btn-secondary, .modal-close-btn):hover:not(:disabled),
+:is(.modal-backdrop, .account-modal-backdrop, .report-modal-backdrop, .asset-modal-backdrop, .nutrition-modal-backdrop, .hik-modal-backdrop, .audit-modal-backdrop) :is(.button, .btn, .button-primary, .btn-primary, .button-secondary, .btn-secondary, .modal-close-btn):active:not(:disabled) {
   transform: none !important;
+  will-change: auto !important;
+}
+
+/* Tắt backdrop-filter lồng nhau bên trong header/footer của Modal (đã có nền đặc) để chống nhấp nháy GPU khi hover trên Chrome Windows */
+.account-modal-header,
+.account-modal-actions,
+.modal-sticky-footer {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .button-secondary:active:not(:disabled),
@@ -535,11 +546,11 @@ a:focus-visible {
 @keyframes hnModalEnter {
   from {
     opacity: 0;
-    transform: scale(0.94) translateY(12px);
+    transform: scale(0.96) translateY(8px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: none;
   }
 }
 

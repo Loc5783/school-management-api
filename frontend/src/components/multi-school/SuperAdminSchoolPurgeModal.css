@@ -6,23 +6,33 @@
 .sa-purge-modal-card {
   width: min(790px, calc(100vw - 28px)) !important;
   max-width: 790px !important;
-  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 40px);
+  overflow-x: hidden !important;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 22px 24px !important;
   border-radius: 20px !important;
   background: #FFFDF8 !important;
-  border: 1px solid #E5D9BC !important;
+  border: 1.5px solid #E5D9BC !important;
   box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24) !important;
+  animation: none !important;
+  transform: none !important;
+  will-change: auto !important;
 }
 
 .sa-purge-header {
+  position: relative !important;
+  top: auto !important;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding-bottom: 14px;
-  margin-bottom: 14px !important;
+  margin: -22px -24px 16px -24px !important;
+  padding: 18px 24px 14px 24px !important;
   border-bottom: 1px solid #EAE0C8;
+  border-radius: 19px 19px 0 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .sa-purge-kicker {
@@ -111,12 +121,20 @@
   background: #FFFFFF;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  transform: none !important;
+  will-change: auto !important;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 
-.sa-purge-mode-card:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+.sa-purge-mode-card:hover:not(:disabled):not(.is-active) {
+  transform: none !important;
+  border-color: #C4B48E;
+  background: #FFFDF7;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+}
+
+.sa-purge-mode-card:hover:not(:disabled).is-active {
+  transform: none !important;
 }
 
 .sa-purge-mode-card:disabled { opacity: 0.48; cursor: not-allowed; background: #F8FAFC; }
@@ -272,8 +290,10 @@
 .sa-purge-eye-btn {
   position: absolute;
   right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
+  transform: none !important;
   width: 30px;
   height: 30px;
   border-radius: 8px;
@@ -286,19 +306,34 @@
   cursor: pointer;
 }
 
-.sa-purge-eye-btn:hover { background: #F1F5F9; color: #0F172A; }
+.sa-purge-eye-btn:hover { background: #F1F5F9; color: #0F172A; transform: none !important; }
+
+/* Khóa triệt để mọi hiệu ứng nhấc transform khi hover/active nút trong Modal chống giật màn hình */
+.sa-purge-modal-card button:hover,
+.sa-purge-modal-card button:active,
+.sa-purge-modal-card .button:hover:not(:disabled),
+.sa-purge-modal-card .button:active:not(:disabled),
+.sa-purge-modal-card .modal-close-btn:hover:not(:disabled) {
+  transform: none !important;
+  will-change: auto !important;
+}
 
 .sa-purge-footer {
+  position: relative !important;
+  bottom: auto !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
-  width: 100%;
+  width: auto;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 16px !important;
-  padding-top: 14px;
+  margin: 16px -24px -22px -24px !important;
+  padding: 14px 24px 18px 24px !important;
   border-top: 1px solid #EAE0C8;
+  border-radius: 0 0 19px 19px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .sa-purge-footer-note { font-size: 12px; color: #64748B; font-weight: 600; }
