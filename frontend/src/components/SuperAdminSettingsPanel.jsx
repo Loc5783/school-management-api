@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
-import EmailDeliverabilityAdvisor from './superadmin/EmailDeliverabilityAdvisor';
+import SuperAdminEmailSmtpSection from './superadmin/SuperAdminEmailSmtpSection';
 import { formatFullVnd } from '../utils/currencyFormatters';
 import {
   getSuperAdminSystemSettings,
@@ -51,7 +51,7 @@ const emptySettings = {
   },
   securityPolicy: {
     sessionTimeoutHours: 8,
-    minPasswordLength: 6,
+    minPasswordLength: 10,
     antiBotShieldEnabled: true
   },
   saasPricing: {
@@ -66,8 +66,10 @@ const emptySettings = {
     smtpPort: 465,
     secure: true,
     senderEmail: '',
+    smtpUsername: '',
     senderName: 'Hệ thống Quản lý Mầm non Kindexa',
     hasAppPassword: false,
+    isDecryptionBroken: false,
     appPassword: ''
   }
 };
@@ -91,7 +93,14 @@ const mergeWithDefaults = (raw) => {
     },
     maintenanceMode: { ...emptySettings.maintenanceMode, ...(raw.maintenanceMode || {}) },
     preschoolStandards: { ...emptySettings.preschoolStandards, ...(raw.preschoolStandards || {}) },
-    securityPolicy: { ...emptySettings.securityPolicy, ...(raw.securityPolicy || {}) },
+    securityPolicy: {
+      ...emptySettings.securityPolicy,
+      ...(raw.securityPolicy || {}),
+      minPasswordLength: Math.max(
+        10,
+        Math.min(32, Number(raw.securityPolicy?.minPasswordLength) || emptySettings.securityPolicy.minPasswordLength)
+      )
+    },
     saasPricing: {
       basePricePerStudentYear:
         raw.saasPricing?.basePricePerStudentYear ?? emptySettings.saasPricing.basePricePerStudentYear,
@@ -113,8 +122,10 @@ const mergeWithDefaults = (raw) => {
       smtpPort: Number(rawEmail.smtpPort) || 465,
       secure: rawEmail.secure !== undefined ? Boolean(rawEmail.secure) : (Number(rawEmail.smtpPort) || 465) === 465,
       senderEmail: rawEmail.senderEmail || '',
+      smtpUsername: rawEmail.smtpUsername || '',
       senderName: rawEmail.senderName || 'Hệ thống Quản lý Mầm non Kindexa',
       hasAppPassword: Boolean(rawEmail.hasAppPassword),
+      isDecryptionBroken: Boolean(rawEmail.isDecryptionBroken),
       appPassword: ''
     }
   };
@@ -149,8 +160,9 @@ export default function SuperAdminSettingsPanel({
   const savingLockRef = useRef(false);
   const [notice, setNotice] = useState(null);
 
-  // Trạng thái hiển thị & gửi thử Máy chủ Gmail SMTP Hệ thống
-  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  // Trạng thái lưu riêng & gửi thử Máy chủ Email SMTP Hệ thống
+  const [savingEmailOnly, setSavingEmailOnly] = useState(false);
+  const [emailSaveNotice, setEmailSaveNotice] = useState(null);
   const [testRecipient, setTestRecipient] = useState(
     superUser?.email || superUser?.profile?.email || ''
   );
@@ -190,6 +202,11 @@ export default function SuperAdminSettingsPanel({
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(savedSnapshot),
     [form, savedSnapshot]
+  );
+
+  const hasEmailUnsavedChanges = useMemo(
+    () => JSON.stringify(form.emailConfig) !== JSON.stringify(savedSnapshot.emailConfig),
+    [form.emailConfig, savedSnapshot.emailConfig]
   );
 
   const toggleBannerTargetSchool = (schoolCode) => {
@@ -356,14 +373,67 @@ export default function SuperAdminSettingsPanel({
     }
   };
 
+  const handleSaveEmailSectionOnly = async () => {
+    if (savingLockRef.current || saving || savingEmailOnly) return;
+
+    const cleanSender = String(form.emailConfig.senderEmail || '').trim().toLowerCase();
+    if (cleanSender && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanSender)) {
+      setEmailSaveNotice({ type: 'error', text: 'Địa chỉ Email hệ thống gửi đi chưa đúng định dạng email.' });
+      return;
+    }
+    const cleanHost = String(form.emailConfig.smtpHost || '').trim();
+    if (!cleanHost || /\s/.test(cleanHost)) {
+      setEmailSaveNotice({ type: 'error', text: 'Vui lòng nhập địa chỉ Máy chủ SMTP hợp lệ (VD: smtp.gmail.com).' });
+      return;
+    }
+    const hasNewAppPass = String(form.emailConfig.appPassword || '').replace(/\s+/g, '').length > 0;
+    if (
+      form.emailConfig.enabled &&
+      (!cleanSender || ((!form.emailConfig.hasAppPassword || form.emailConfig.isDecryptionBroken) && !hasNewAppPass))
+    ) {
+      setEmailSaveNotice({
+        type: 'error',
+        text: 'Để bật gửi Email tự động, vui lòng nhập đầy đủ Địa chỉ Email gửi đi và Khóa xác thực SMTP / Mật khẩu ứng dụng.'
+      });
+      return;
+    }
+
+    savingLockRef.current = true;
+    setSavingEmailOnly(true);
+    setEmailSaveNotice(null);
+    setTestEmailNotice(null);
+    try {
+      const res = await updateSuperAdminSystemSettings({ emailConfig: form.emailConfig });
+      const updated = res.data?.data ? mergeWithDefaults(res.data.data) : null;
+      if (updated) {
+        setForm((prev) => ({ ...prev, emailConfig: updated.emailConfig, securityPolicy: updated.securityPolicy }));
+        setSavedSnapshot((prev) => ({ ...prev, emailConfig: updated.emailConfig, securityPolicy: updated.securityPolicy }));
+      }
+      setEmailSaveNotice({
+        type: 'success',
+        text: 'Đã lưu Cấu hình Máy chủ Email SMTP thành công! Bạn có thể bấm Gửi Email kiểm tra ngay bên dưới.'
+      });
+      onSaved?.(res.data?.data);
+    } catch (err) {
+      setEmailSaveNotice({
+        type: 'error',
+        text: err.response?.data?.message || 'Không thể lưu Cấu hình Email SMTP. Vui lòng kiểm tra lại thông tin.'
+      });
+    } finally {
+      savingLockRef.current = false;
+      setSavingEmailOnly(false);
+    }
+  };
+
   const handleSendTestEmail = async () => {
     const cleanTarget = String(testRecipient || '').trim().toLowerCase();
     if (!cleanTarget || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
-      setTestEmailNotice({ type: 'error', text: 'Vui lòng nhập địa chỉ Gmail người nhận hợp lệ để gửi thử.' });
+      setTestEmailNotice({ type: 'error', text: 'Vui lòng nhập địa chỉ Email người nhận hợp lệ để gửi thử.' });
       return;
     }
     setTestingEmail(true);
     setTestEmailNotice(null);
+    setEmailSaveNotice(null);
     try {
       const res = await testSuperAdminSystemEmail({
         recipientEmail: cleanTarget,
@@ -376,7 +446,7 @@ export default function SuperAdminSettingsPanel({
     } catch (err) {
       setTestEmailNotice({
         type: 'error',
-        text: err.response?.data?.message || 'Không thể gửi email kiểm tra. Vui lòng kiểm tra lại cấu hình Gmail.'
+        text: err.response?.data?.message || 'Không thể gửi email kiểm tra. Vui lòng kiểm tra lại thông số SMTP.'
       });
     } finally {
       setTestingEmail(false);
@@ -965,7 +1035,7 @@ export default function SuperAdminSettingsPanel({
                     <input
                       id="sa-min-pwd"
                       type="number"
-                      min={6}
+                      min={10}
                       max={32}
                       value={form.securityPolicy.minPasswordLength}
                       onChange={(e) =>
@@ -980,7 +1050,7 @@ export default function SuperAdminSettingsPanel({
                     />
                     <span className="hn-input-suffix-tag">ký tự</span>
                   </div>
-                  <span className="hn-field-hint">Tối thiểu từ 6 đến 32 ký tự</span>
+                  <span className="hn-field-hint">Tối thiểu từ 10 đến 32 ký tự (chuẩn bảo mật P0-6)</span>
                 </div>
               </div>
 
@@ -1007,245 +1077,26 @@ export default function SuperAdminSettingsPanel({
             </div>
           </section>
 
-          {/* KHỐI 5: CẤU HÌNH MÁY CHỦ EMAIL HỆ THỐNG THEO TÊN MIỀN RIÊNG (SMTP · SPF · DKIM · DMARC) */}
-          <section className="hn-form-section-card">
-            <div className="hn-section-head">
-              <span className="hn-section-icon green">
-                <Icon name="mail" size={20} />
-              </span>
-              <div>
-                <h3>5. Cấu hình Máy chủ Email Hệ thống (SMTP Tên miền riêng · SPF / DKIM / DMARC)</h3>
-                <p>
-                  Kênh gửi email tự động cấp hệ thống (mã OTP 2FA, đặt lại mật khẩu và cảnh báo bảo mật). Khuyến nghị sử dụng hộp thư theo tên miền riêng (VD: <code>no-reply@chaosin3d.io.vn</code>) thay cho Gmail cá nhân. Khóa SMTP được mã hóa AES-256-GCM trên máy chủ.
-                </p>
-              </div>
-            </div>
-
-            <div className="hn-fields-stack">
-              <EmailDeliverabilityAdvisor
-                emailConfig={form.emailConfig}
-                supportEmail={form.branding.supportEmail}
-                onApplyCustomDomainPreset={(patch) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    emailConfig: {
-                      ...prev.emailConfig,
-                      ...patch
-                    }
-                  }))
-                }
-              />
-
-              <label className={`hn-switch-card ${form.emailConfig.enabled ? 'is-on' : ''}`}>
-                <div className="hn-switch-copy">
-                  <strong>Bật Dịch vụ Gửi Email Tự động Toàn Hệ thống (SMTP)</strong>
-                  <span>
-                    Cho phép hệ thống gửi mã bảo mật 6 chữ số (2FA), liên kết đặt lại mật khẩu và thông báo vận hành từ địa chỉ người gửi chính thức bên dưới.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  className="hn-switch-input"
-                  checked={form.emailConfig.enabled}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      emailConfig: { ...form.emailConfig, enabled: e.target.checked }
-                    })
-                  }
-                />
-                <span className="hn-switch-pill" aria-hidden="true" />
-              </label>
-
-              <div className="hn-grid-2">
-                <div className="hn-field">
-                  <label className="hn-field-label" htmlFor="sa-smtp-sender-email">
-                    Địa chỉ Email hệ thống gửi đi (Khuyến nghị tên miền riêng) <span className="hn-field-req">*</span>
-                  </label>
-                  <input
-                    id="sa-smtp-sender-email"
-                    type="email"
-                    placeholder="VD: no-reply@chaosin3d.io.vn"
-                    value={form.emailConfig.senderEmail}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        emailConfig: { ...form.emailConfig, senderEmail: e.target.value }
-                      })
-                    }
-                  />
-                  <span className="hn-field-hint">Ưu tiên địa chỉ theo tên miền tổ chức đã cấu hình bản ghi SPF, DKIM và DMARC</span>
-                </div>
-
-                <div className="hn-field">
-                  <label className="hn-field-label" htmlFor="sa-smtp-sender-name">
-                    Tên người gửi hiển thị trong hộp thư đến
-                  </label>
-                  <input
-                    id="sa-smtp-sender-name"
-                    placeholder="Hệ thống Quản lý Mầm non Kindexa"
-                    value={form.emailConfig.senderName}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        emailConfig: { ...form.emailConfig, senderName: e.target.value }
-                      })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="hn-grid-2">
-                <div className="hn-field">
-                  <label className="hn-field-label" htmlFor="sa-smtp-app-pwd">
-                    Khóa xác thực SMTP / Mật khẩu ứng dụng{' '}
-                    {!form.emailConfig.hasAppPassword && <span className="hn-field-req">*</span>}
-                  </label>
-                  <div className="sa-password-input-wrap">
-                    <input
-                      id="sa-smtp-app-pwd"
-                      type={showSmtpPass ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder={
-                        form.emailConfig.hasAppPassword
-                          ? '•••• •••• •••• •••• (Để trống nếu giữ nguyên mật khẩu đã lưu)'
-                          : 'Nhập 16 ký tự Mật khẩu ứng dụng Google (VD: abcd efgh ijkl mnop)'
-                      }
-                      value={form.emailConfig.appPassword}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          emailConfig: { ...form.emailConfig, appPassword: e.target.value }
-                        })
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="sa-password-eye-btn"
-                      data-no-progress="true"
-                      onClick={() => setShowSmtpPass((v) => !v)}
-                    >
-                      {showSmtpPass ? 'Ẩn' : 'Hiện'}
-                    </button>
-                  </div>
-                  <span className="hn-field-hint" style={{ color: form.emailConfig.hasAppPassword ? '#15803d' : '#64748b' }}>
-                    {form.emailConfig.hasAppPassword
-                      ? '✓ Máy chủ đã lưu khóa mã hóa Mật khẩu ứng dụng. Chỉ nhập lại khi bạn muốn thay khóa mới.'
-                      : 'Hệ thống tự động bỏ khoảng trắng khi bạn dán mã 16 ký tự từ Google.'}
-                  </span>
-                </div>
-
-                <div className="hn-grid-2" style={{ gap: 10 }}>
-                  <div className="hn-field">
-                    <label className="hn-field-label" htmlFor="sa-smtp-host">
-                      Máy chủ SMTP
-                    </label>
-                    <input
-                      id="sa-smtp-host"
-                      value={form.emailConfig.smtpHost}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          emailConfig: { ...form.emailConfig, smtpHost: e.target.value }
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="hn-field">
-                    <label className="hn-field-label" htmlFor="sa-smtp-port">
-                      Cổng &amp; Chuẩn bảo mật
-                    </label>
-                    <select
-                      id="sa-smtp-port"
-                      value={String(form.emailConfig.smtpPort)}
-                      onChange={(e) => {
-                        const port = Number(e.target.value) || 465;
-                        setForm({
-                          ...form,
-                          emailConfig: {
-                            ...form.emailConfig,
-                            smtpPort: port,
-                            secure: port === 465
-                          }
-                        });
-                      }}
-                    >
-                      <option value="465">465 (SSL/TLS — Khuyên dùng)</option>
-                      <option value="587">587 (STARTTLS)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* HƯỚNG DẪN TẠO GOOGLE APP PASSWORD 3 BƯỚC NGẮN GỌN */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 11,
-                  background: '#F8FAFC',
-                  border: '1px solid #CBD5E1',
-                  fontSize: 12.8,
-                  color: '#334155',
-                  lineHeight: 1.55
-                }}
-              >
-                <strong style={{ color: '#0F172A', display: 'block', marginBottom: 3 }}>
-                  Hướng dẫn lấy Mật khẩu ứng dụng Gmail (16 ký tự) trong 30 giây:
-                </strong>
-                1. Đăng nhập Gmail gửi đi → Mở <strong>Quản lý Tài khoản Google → Bảo mật</strong> và bật <strong>Xác minh 2 bước</strong>.<br />
-                2. Tìm mục <strong>Mật khẩu ứng dụng (App Passwords)</strong> → Đặt tên <em>&quot;Kindexa&quot;</em> → Bấm <strong>Tạo</strong>.<br />
-                3. Sao chép chuỗi <strong>16 ký tự</strong> Google cấp và dán vào ô Mật khẩu ứng dụng ở trên (không dùng mật khẩu đăng nhập Gmail thông thường).
-              </div>
-
-              {/* KHUNG GỬI THỬ EMAIL KIỂM TRA KẾT NỐI TRỰC TIẾP */}
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 12,
-                  background: '#F0FDF4',
-                  border: '1.5px solid #86EFAC',
-                  display: 'grid',
-                  gap: 10
-                }}
-              >
-                <div style={{ fontSize: 13.5, fontWeight: 800, color: '#14532D' }}>
-                  Kiểm tra kết nối Máy chủ Gmail ngay tại đây (có thể thử trước hoặc sau khi Lưu)
-                </div>
-
-                {testEmailNotice && (
-                  <div
-                    className={testEmailNotice.type === 'error' ? 'form-error' : 'timekeeping-notice success'}
-                    role="status"
-                    style={{ margin: 0 }}
-                  >
-                    <Icon name={testEmailNotice.type === 'error' ? 'alertCircle' : 'check'} size={15} />
-                    <span>{testEmailNotice.text}</span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <input
-                    type="email"
-                    placeholder="Nhập địa chỉ Gmail nhận thử (VD: gmailcuaban@gmail.com)"
-                    value={testRecipient}
-                    onChange={(e) => setTestRecipient(e.target.value)}
-                    style={{ flex: '1 1 260px', minWidth: 0, background: '#FFFFFF' }}
-                  />
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    data-no-progress="true"
-                    disabled={testingEmail || !testRecipient.trim()}
-                    onClick={() => void handleSendTestEmail()}
-                  >
-                    <Icon name="send" size={15} />
-                    <span>{testingEmail ? 'Đang kết nối Gmail...' : 'Gửi Email kiểm tra kết nối'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
+          {/* KHỐI 5: CẤU HÌNH MÁY CHỦ EMAIL HỆ THỐNG (TÁCH MODULE RIÊNG THEO AGENTS.MD) */}
+          <SuperAdminEmailSmtpSection
+            emailConfig={form.emailConfig}
+            supportEmail={form.branding.supportEmail}
+            hasEmailUnsavedChanges={hasEmailUnsavedChanges}
+            savingEmail={savingEmailOnly}
+            emailSaveNotice={emailSaveNotice}
+            testRecipient={testRecipient}
+            testingEmail={testingEmail}
+            testEmailNotice={testEmailNotice}
+            onChangeEmailConfig={(nextEmailCfg) =>
+              setForm((prev) => ({
+                ...prev,
+                emailConfig: nextEmailCfg
+              }))
+            }
+            onSaveEmailOnly={handleSaveEmailSectionOnly}
+            onChangeTestRecipient={setTestRecipient}
+            onSendTestEmail={handleSendTestEmail}
+          />
 
           {/* THANH LƯU CẤU HÌNH NỀN TẢNG */}
           <div className="hn-settings-save-bar">
@@ -1317,7 +1168,7 @@ export default function SuperAdminSettingsPanel({
               <strong>{savedSnapshot.branding.supportHotline || '—'}</strong>
             </div>
             <div className="hn-summary-row">
-              <span>System Banner</span>
+              <span>Thông báo hệ thống</span>
               <strong style={{ color: savedSnapshot.systemBanner.enabled ? '#237B3D' : '#64748b' }}>
                 {savedSnapshot.systemBanner.enabled
                   ? (savedSnapshot.systemBanner.targetSchoolCodes || []).length === 0
@@ -1446,7 +1297,7 @@ export default function SuperAdminSettingsPanel({
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Icon name="fileText" size={15} /> Nhật ký Từng Trường &amp; Webhook
+                  <Icon name="fileText" size={15} /> Nhật ký Từng Trường &amp; Thiết bị
                 </span>
                 <Icon name="chevronRight" size={15} />
               </button>

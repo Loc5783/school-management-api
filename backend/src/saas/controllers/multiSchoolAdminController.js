@@ -747,7 +747,7 @@ const testSystemEmailHandler = async (req, res) => {
     if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
       return res.status(422).json({
         success: false,
-        message: 'Vui lòng nhập địa chỉ Gmail nhận thử hợp lệ để kiểm tra kết nối'
+        message: 'Vui lòng nhập địa chỉ Email nhận thử hợp lệ để kiểm tra kết nối SMTP'
       });
     }
     await sendTestSystemEmail({

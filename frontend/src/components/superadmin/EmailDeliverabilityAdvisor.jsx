@@ -110,41 +110,51 @@ export default function EmailDeliverabilityAdvisor({
         </button>
       </div>
 
-      {/* Bộ chọn nhanh mẫu máy chủ SMTP theo tên miền riêng */}
+      {/* Bộ chọn nhanh mẫu máy chủ SMTP chuẩn */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
-          Điền nhanh cấu hình SMTP tên miền riêng:
+          Chọn nhanh mẫu máy chủ SMTP:
         </span>
-        {CUSTOM_DOMAIN_SMTP_PRESETS.map((preset) => (
-          <button
-            key={preset.key}
-            type="button"
-            data-no-progress="true"
-            onClick={() =>
-              onApplyCustomDomainPreset?.({
-                provider: 'custom_smtp',
-                smtpHost: preset.smtpHost,
-                smtpPort: preset.smtpPort,
-                secure: preset.smtpPort === 465,
-                ...(isFreemailWarning || !emailConfig?.senderEmail
-                  ? { senderEmail: assessment.recommendedSenderEmail }
-                  : {})
-              })
-            }
-            style={{
-              padding: '4px 10px',
-              borderRadius: 999,
-              border: '1px solid #CBD5E1',
-              background: '#FFFFFF',
-              color: '#0F172A',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            {preset.label}
-          </button>
-        ))}
+        {CUSTOM_DOMAIN_SMTP_PRESETS.map((preset) => {
+          const isPresetActive =
+            String(emailConfig?.smtpHost || '').toLowerCase() === preset.smtpHost.toLowerCase() &&
+            (preset.key === 'gmail_app_password'
+              ? emailConfig?.provider !== 'custom_smtp'
+              : preset.key === 'google_workspace'
+                ? emailConfig?.provider === 'custom_smtp'
+                : true);
+          return (
+            <button
+              key={preset.key}
+              type="button"
+              data-no-progress="true"
+              onClick={() =>
+                onApplyCustomDomainPreset?.({
+                  provider: preset.provider || 'custom_smtp',
+                  smtpHost: preset.smtpHost,
+                  smtpPort: preset.smtpPort,
+                  secure: preset.smtpPort === 465,
+                  smtpUsername: preset.defaultSmtpUsername ?? '',
+                  ...(!preset.keepCurrentSender && (isFreemailWarning || !emailConfig?.senderEmail)
+                    ? { senderEmail: assessment.recommendedSenderEmail }
+                    : {})
+                })
+              }
+              style={{
+                padding: '5px 11px',
+                borderRadius: 999,
+                border: isPresetActive ? '1.5px solid #15803D' : '1px solid #CBD5E1',
+                background: isPresetActive ? '#DCFCE7' : '#FFFFFF',
+                color: isPresetActive ? '#14532D' : '#0F172A',
+                fontSize: 12,
+                fontWeight: isPresetActive ? 800 : 700,
+                cursor: 'pointer'
+              }}
+            >
+              {isPresetActive ? `✓ ${preset.label}` : preset.label}
+            </button>
+          );
+        })}
       </div>
 
       {showDnsGuide && (

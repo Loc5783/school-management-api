@@ -51,7 +51,11 @@ const { ensureAllPermissions } = require('./defaultAdminBootstrapService');
 const { generateNextPersonCode } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { buildVietnameseSearchRegex, stripVietnameseDiacritics, validateVietnamesePhone } = require('../utils/vietnameseSearch');
-const { encryptSmtpAppPassword } = require('./systemEmailService');
+const {
+  normalizeSmtpSecretInput,
+  encryptSmtpAppPassword,
+  inspectStoredSmtpPasswordState
+} = require('./systemEmailService');
 const {
   cleanupStaffOperationalAssignments,
   syncEmployeeToKitchenStaffIfApplicable
@@ -283,8 +287,10 @@ const DEFAULT_SYSTEM_SETTINGS = {
     smtpPort: 465,
     secure: true,
     senderEmail: '',
+    smtpUsername: '',
     senderName: 'Hệ thống Quản lý Mầm non Kindexa',
-    hasAppPassword: false
+    hasAppPassword: false,
+    isDecryptionBroken: false
   },
   updatedBy: 'system'
 };
@@ -292,18 +298,31 @@ const DEFAULT_SYSTEM_SETTINGS = {
 const sanitizePublicEmailConfig = (rawEmailCfg = {}, supportEmail = '') => {
   const port = Number.isInteger(Number(rawEmailCfg?.smtpPort)) ? Number(rawEmailCfg.smtpPort) : 465;
   const senderEmail = String(rawEmailCfg?.senderEmail || '').trim().toLowerCase();
+  const smtpUsername = String(rawEmailCfg?.smtpUsername || '').trim();
   const deliverability = evaluateSenderDomainDeliverability(senderEmail, supportEmail);
+  const hasRawCipherFields =
+    rawEmailCfg && Object.prototype.hasOwnProperty.call(rawEmailCfg, 'appPasswordEncrypted');
+  const secretState = hasRawCipherFields
+    ? inspectStoredSmtpPasswordState(rawEmailCfg)
+    : {
+        hasValidAppPassword: Boolean(rawEmailCfg?.hasAppPassword),
+        isDecryptionBroken: Boolean(rawEmailCfg?.isDecryptionBroken)
+      };
+
   return {
     enabled: Boolean(rawEmailCfg?.enabled),
-    provider: rawEmailCfg?.provider === 'custom_smtp' || (!deliverability.isPersonalFreemail && deliverability.hasSender)
-      ? 'custom_smtp'
-      : 'gmail',
+    provider:
+      rawEmailCfg?.provider === 'custom_smtp' || (!deliverability.isPersonalFreemail && deliverability.hasSender)
+        ? 'custom_smtp'
+        : 'gmail',
     smtpHost: String(rawEmailCfg?.smtpHost || 'smtp.gmail.com').trim() || 'smtp.gmail.com',
     smtpPort: port,
-    secure: rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : port === 465,
+    secure: port === 465 ? true : port === 587 ? false : rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : true,
     senderEmail,
+    smtpUsername,
     senderName: String(rawEmailCfg?.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
-    hasAppPassword: Boolean(rawEmailCfg?.appPasswordEncrypted || rawEmailCfg?.hasAppPassword),
+    hasAppPassword: secretState.hasValidAppPassword,
+    isDecryptionBroken: secretState.isDecryptionBroken,
     deliverability
   };
 };
@@ -562,6 +581,23 @@ const getSystemSettings = async ({ bypassCache = false } = {}) => {
       ).catch(() => {});
     }
 
+    const mergedSecurityPolicy = {
+      ...DEFAULT_SYSTEM_SETTINGS.securityPolicy,
+      ...(doc.securityPolicy || {})
+    };
+    // NOTE: Tự động nâng cấp giá trị minPasswordLength cũ (6 hoặc 8 ký tự trước P0-6) lên chuẩn tối thiểu 10 ký tự
+    // để SuperAdmin lưu các mục khác (như Cấu hình Email SMTP) không bao giờ bị chặn lỗi 422 do dữ liệu cũ.
+    if (
+      !Number.isInteger(Number(mergedSecurityPolicy.minPasswordLength)) ||
+      Number(mergedSecurityPolicy.minPasswordLength) < MIN_PASSWORD_LENGTH
+    ) {
+      mergedSecurityPolicy.minPasswordLength = MIN_PASSWORD_LENGTH;
+      SystemSetting.updateOne(
+        { key: 'GLOBAL_CONFIG' },
+        { $set: { 'securityPolicy.minPasswordLength': MIN_PASSWORD_LENGTH } }
+      ).catch(() => {});
+    }
+
     doc = {
       ...DEFAULT_SYSTEM_SETTINGS,
       ...doc,
@@ -569,7 +605,7 @@ const getSystemSettings = async ({ bypassCache = false } = {}) => {
       systemBanner: { ...DEFAULT_SYSTEM_SETTINGS.systemBanner, ...(doc.systemBanner || {}) },
       maintenanceMode: { ...DEFAULT_SYSTEM_SETTINGS.maintenanceMode, ...(doc.maintenanceMode || {}) },
       preschoolStandards: { ...DEFAULT_SYSTEM_SETTINGS.preschoolStandards, ...(doc.preschoolStandards || {}) },
-      securityPolicy: { ...DEFAULT_SYSTEM_SETTINGS.securityPolicy, ...(doc.securityPolicy || {}) },
+      securityPolicy: mergedSecurityPolicy,
       saasPricing: normalizeSaasPricingConfig(doc.saasPricing),
       emailConfig: sanitizePublicEmailConfig(doc.emailConfig, mergedBranding.supportEmail)
     };
@@ -808,7 +844,7 @@ const updateSystemSettings = async (payload = {}, actor) => {
     });
   }
 
-  // Đọc bản ghi gốc trong DB để bảo toàn mật khẩu ứng dụng Gmail đã mã hóa khi không đổi mật khẩu mới
+  // Đọc bản ghi gốc trong DB để bảo toàn mật khẩu ứng dụng SMTP đã mã hóa khi không đổi mật khẩu mới
   const rawStoredDoc = await SystemSetting.findOne({ key: 'GLOBAL_CONFIG' }).select('emailConfig').lean();
   const storedEmailCfg = rawStoredDoc?.emailConfig || {};
   const emailConfigToSave = {
@@ -818,6 +854,7 @@ const updateSystemSettings = async (payload = {}, actor) => {
     smtpPort: Number(storedEmailCfg.smtpPort) || 465,
     secure: storedEmailCfg.secure !== undefined ? Boolean(storedEmailCfg.secure) : true,
     senderEmail: String(storedEmailCfg.senderEmail || '').trim().toLowerCase(),
+    smtpUsername: String(storedEmailCfg.smtpUsername || '').trim(),
     senderName: String(storedEmailCfg.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
     appPasswordEncrypted: storedEmailCfg.appPasswordEncrypted || '',
     appPasswordIv: storedEmailCfg.appPasswordIv || '',
@@ -842,22 +879,29 @@ const updateSystemSettings = async (payload = {}, actor) => {
     if (ec.smtpPort != null) {
       const port = Number(ec.smtpPort);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw Object.assign(new Error('Cổng SMTP phải là số nguyên từ 1 đến 65535 (Gmail chuẩn là 465 hoặc 587)'), { statusCode: 422 });
+        throw Object.assign(new Error('Cổng SMTP phải là số nguyên từ 1 đến 65535 (chuẩn là 465 SSL/TLS hoặc 587 STARTTLS)'), { statusCode: 422 });
       }
       emailConfigToSave.smtpPort = port;
-      if (ec.secure === undefined) {
+      if (ec.secure === undefined || port === 465 || port === 587) {
         emailConfigToSave.secure = port === 465;
       }
     }
-    if (ec.secure !== undefined) {
+    if (ec.secure !== undefined && emailConfigToSave.smtpPort !== 465 && emailConfigToSave.smtpPort !== 587) {
       emailConfigToSave.secure = Boolean(ec.secure);
     }
     if (ec.senderEmail != null) {
       const cleanSender = String(ec.senderEmail).trim().toLowerCase();
       if (cleanSender && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanSender)) {
-        throw Object.assign(new Error('Địa chỉ Gmail gửi đi không đúng định dạng email'), { statusCode: 422 });
+        throw Object.assign(new Error('Địa chỉ Email hệ thống gửi đi không đúng định dạng email'), { statusCode: 422 });
       }
       emailConfigToSave.senderEmail = cleanSender;
+    }
+    if (ec.smtpUsername != null) {
+      const cleanSmtpUser = String(ec.smtpUsername).trim().slice(0, 160);
+      if (/\s/.test(cleanSmtpUser)) {
+        throw Object.assign(new Error('Tài khoản đăng nhập SMTP không được chứa khoảng trắng'), { statusCode: 422 });
+      }
+      emailConfigToSave.smtpUsername = cleanSmtpUser;
     }
     if (ec.senderName != null) {
       const cleanSenderName = String(ec.senderName).trim().slice(0, 160);
@@ -867,25 +911,28 @@ const updateSystemSettings = async (payload = {}, actor) => {
       emailConfigToSave.appPasswordEncrypted = '';
       emailConfigToSave.appPasswordIv = '';
       emailConfigToSave.appPasswordTag = '';
-    } else if (typeof ec.appPassword === 'string' && ec.appPassword.replace(/\s+/g, '').length > 0) {
-      const cleanAppPass = ec.appPassword.replace(/\s+/g, '');
-      if (cleanAppPass.length < 8 || cleanAppPass.length > 128) {
-        throw Object.assign(
-          new Error('Mật khẩu ứng dụng Gmail phải từ 8 đến 128 ký tự (Google App Password chuẩn gồm 16 ký tự)'),
-          { statusCode: 422 }
-        );
+    } else if (typeof ec.appPassword === 'string') {
+      const cleanAppPass = normalizeSmtpSecretInput(ec.appPassword);
+      if (cleanAppPass.length > 0) {
+        if (cleanAppPass.length < 8 || cleanAppPass.length > 256) {
+          throw Object.assign(
+            new Error('Khóa xác thực SMTP / Mật khẩu ứng dụng phải từ 8 đến 256 ký tự (Google App Password chuẩn gồm 16 ký tự)'),
+            { statusCode: 422 }
+          );
+        }
+        const enc = encryptSmtpAppPassword(cleanAppPass);
+        emailConfigToSave.appPasswordEncrypted = enc.encrypted;
+        emailConfigToSave.appPasswordIv = enc.iv;
+        emailConfigToSave.appPasswordTag = enc.tag;
       }
-      const enc = encryptSmtpAppPassword(cleanAppPass);
-      emailConfigToSave.appPasswordEncrypted = enc.encrypted;
-      emailConfigToSave.appPasswordIv = enc.iv;
-      emailConfigToSave.appPasswordTag = enc.tag;
     }
 
-    if (emailConfigToSave.enabled && (!emailConfigToSave.senderEmail || !emailConfigToSave.appPasswordEncrypted)) {
-      throw Object.assign(
-        new Error('Để bật dịch vụ gửi Gmail hệ thống, vui lòng nhập đầy đủ Địa chỉ Gmail gửi đi và Mật khẩu ứng dụng 16 ký tự'),
-        { statusCode: 422 }
-      );
+    const postSaveSecretState = inspectStoredSmtpPasswordState(emailConfigToSave);
+    if (emailConfigToSave.enabled && (!emailConfigToSave.senderEmail || !postSaveSecretState.hasValidAppPassword)) {
+      const missingReason = postSaveSecretState.isDecryptionBroken
+        ? 'Khóa mã hóa cũ trên máy chủ không còn giải mã được — vui lòng nhập lại Mật khẩu ứng dụng / Khóa SMTP mới trước khi bật dịch vụ gửi Email'
+        : 'Để bật dịch vụ gửi Email hệ thống, vui lòng nhập đầy đủ Địa chỉ Email gửi đi và Khóa xác thực SMTP / Mật khẩu ứng dụng';
+      throw Object.assign(new Error(missingReason), { statusCode: 422 });
     }
   }
 

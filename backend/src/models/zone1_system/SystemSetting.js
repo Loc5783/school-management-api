@@ -132,7 +132,7 @@ const SystemSettingSchema = new mongoose.Schema(
         type: Number,
         min: 6,
         max: 32,
-        default: 6
+        default: 10
       },
       antiBotShieldEnabled: {
         type: Boolean,
@@ -197,6 +197,12 @@ const SystemSettingSchema = new mongoose.Schema(
         type: String,
         trim: true,
         lowercase: true,
+        maxlength: 160,
+        default: ''
+      },
+      smtpUsername: {
+        type: String,
+        trim: true,
         maxlength: 160,
         default: ''
       },

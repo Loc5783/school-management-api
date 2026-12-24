@@ -21,31 +21,49 @@ const DEFAULT_PRODUCTION_DOMAIN = 'chaosin3d.io.vn';
 
 const CUSTOM_DOMAIN_SMTP_PRESETS = [
   {
+    key: 'gmail_app_password',
+    label: 'Gmail (App Password 16 ký tự)',
+    provider: 'gmail',
+    smtpHost: 'smtp.gmail.com',
+    smtpPort: 465,
+    defaultSmtpUsername: '',
+    keepCurrentSender: true,
+    spfInclude: 'include:_spf.google.com'
+  },
+  {
+    key: 'google_workspace',
+    label: 'Google Workspace (Tên miền riêng)',
+    provider: 'custom_smtp',
+    smtpHost: 'smtp.gmail.com',
+    smtpPort: 465,
+    defaultSmtpUsername: '',
+    spfInclude: 'include:_spf.google.com'
+  },
+  {
     key: 'resend',
     label: 'Resend SMTP (Tên miền riêng)',
+    provider: 'custom_smtp',
     smtpHost: 'smtp.resend.com',
     smtpPort: 465,
+    defaultSmtpUsername: 'resend',
     spfInclude: 'include:amazonses.com'
   },
   {
     key: 'ses_ap_southeast_1',
     label: 'Amazon SES (Singapore)',
+    provider: 'custom_smtp',
     smtpHost: 'email-smtp.ap-southeast-1.amazonaws.com',
     smtpPort: 465,
+    defaultSmtpUsername: '',
     spfInclude: 'include:amazonses.com'
-  },
-  {
-    key: 'google_workspace',
-    label: 'Google Workspace (Tên miền riêng)',
-    smtpHost: 'smtp.gmail.com',
-    smtpPort: 465,
-    spfInclude: 'include:_spf.google.com'
   },
   {
     key: 'zoho_pro',
     label: 'Zoho Mail Tên miền riêng',
+    provider: 'custom_smtp',
     smtpHost: 'smtppro.zoho.com',
     smtpPort: 465,
+    defaultSmtpUsername: '',
     spfInclude: 'include:zoho.com'
   }
 ];
