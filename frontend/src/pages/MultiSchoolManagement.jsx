@@ -397,6 +397,7 @@ export default function MultiSchoolManagement() {
   const [alerts, setAlerts] = useState([]);
   const [moduleCatalog, setModuleCatalog] = useState(DEFAULT_MODULE_CATALOG);
   const [systemSettings, setSystemSettings] = useState(null);
+  const [settingsReloadTick, setSettingsReloadTick] = useState(0);
   const [schools, setSchools] = useState([]);
   const [topSchools, setTopSchools] = useState([]);
   const [recentSchools, setRecentSchools] = useState([]);
@@ -1853,7 +1854,17 @@ export default function MultiSchoolManagement() {
 
           <div className="topbar-actions">
             <div className="toolbar-buttons">
-              <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading} title="Làm mới số liệu">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={async () => {
+                  await load();
+                  setSettingsReloadTick((n) => n + 1);
+                }}
+                disabled={loading}
+                aria-busy={loading}
+                title="Làm mới số liệu"
+              >
                 <Icon name="refresh" size={15} /> {loading ? 'Đang tải...' : 'Làm mới'}
               </button>
               {schools.length > 0 && (
@@ -2937,7 +2948,7 @@ export default function MultiSchoolManagement() {
              ================================================================ */}
           {activeSection === 'settings' && (
             <SuperAdminSettingsPanel
-              key={systemSettings?.updatedAt || 'global-settings'}
+              key={`${systemSettings ? 'loaded' : 'loading'}-${settingsReloadTick}`}
               initialSettings={systemSettings}
               schools={schools}
               totalSchools={summary.totalSchools || schools.length}

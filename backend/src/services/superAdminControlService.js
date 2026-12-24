@@ -317,7 +317,8 @@ const sanitizePublicEmailConfig = (rawEmailCfg = {}, supportEmail = '') => {
         : 'gmail',
     smtpHost: String(rawEmailCfg?.smtpHost || 'smtp.gmail.com').trim() || 'smtp.gmail.com',
     smtpPort: port,
-    secure: port === 465 ? true : port === 587 ? false : rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : true,
+    secure:
+      port === 465 ? true : port === 587 || port === 2525 ? false : rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : true,
     senderEmail,
     smtpUsername,
     senderName: String(rawEmailCfg?.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
@@ -882,11 +883,16 @@ const updateSystemSettings = async (payload = {}, actor) => {
         throw Object.assign(new Error('Cổng SMTP phải là số nguyên từ 1 đến 65535 (chuẩn là 465 SSL/TLS hoặc 587 STARTTLS)'), { statusCode: 422 });
       }
       emailConfigToSave.smtpPort = port;
-      if (ec.secure === undefined || port === 465 || port === 587) {
+      if (ec.secure === undefined || port === 465 || port === 587 || port === 2525) {
         emailConfigToSave.secure = port === 465;
       }
     }
-    if (ec.secure !== undefined && emailConfigToSave.smtpPort !== 465 && emailConfigToSave.smtpPort !== 587) {
+    if (
+      ec.secure !== undefined &&
+      emailConfigToSave.smtpPort !== 465 &&
+      emailConfigToSave.smtpPort !== 587 &&
+      emailConfigToSave.smtpPort !== 2525
+    ) {
       emailConfigToSave.secure = Boolean(ec.secure);
     }
     if (ec.senderEmail != null) {

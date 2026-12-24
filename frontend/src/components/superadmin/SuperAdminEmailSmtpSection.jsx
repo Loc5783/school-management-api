@@ -168,12 +168,15 @@ export default function SuperAdminEmailSmtpSection({
             >
               <option value="465">465 — SSL/TLS (Khuyên dùng)</option>
               <option value="587">587 — STARTTLS</option>
+              <option value="2525">2525 — STARTTLS (Cổng dự phòng)</option>
             </select>
           </div>
+        </div>
 
+        <div className="sa-smtp-secret-card">
           <div className="hn-field">
             <label className="hn-field-label" htmlFor="sa-smtp-username">
-              Tài khoản đăng nhập SMTP
+              Tài khoản đăng nhập SMTP (Tùy chọn)
             </label>
             <input
               id="sa-smtp-username"
@@ -183,12 +186,10 @@ export default function SuperAdminEmailSmtpSection({
               onChange={(e) => patchEmail({ smtpUsername: e.target.value })}
             />
             <span className="hn-field-hint">
-              Với Gmail / Zoho để trống; Resend điền <code>resend</code>; SES điền <code>AKIA...</code>
+              Với Gmail / Google Workspace / Zoho để trống; Resend điền <code>resend</code>; Amazon SES điền <code>AKIA...</code>
             </span>
           </div>
-        </div>
 
-        <div className="sa-smtp-secret-card">
           <div className="sa-smtp-secret-label-row">
             <label className="hn-field-label" htmlFor="sa-smtp-app-pwd" style={{ marginBottom: 0 }}>
               Khóa xác thực SMTP / Mật khẩu ứng dụng{' '}

@@ -237,8 +237,10 @@ const deliverEmailOverSmtp = async ({ cfg, cleanTo, subject, html, text = '' }) 
     }
 
     let ehloResp = await session.sendCommand(`EHLO ${ehloDomain}`, [250]);
-    const supportsStartTls = /\bSTARTTLS\b/i.test(ehloResp.text) || port === 587 || port === 2525;
-    if (!useImplicitTls && supportsStartTls) {
+    const isLoopbackHost = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+    const shouldUpgradeStartTls =
+      !useImplicitTls && (/\bSTARTTLS\b/i.test(ehloResp.text) || (!isLoopbackHost && (port === 587 || port === 2525)));
+    if (shouldUpgradeStartTls) {
       await session.sendCommand('STARTTLS', [220]);
       await session.upgradeToTls(host);
       ehloResp = await session.sendCommand(`EHLO ${ehloDomain}`, [250]);

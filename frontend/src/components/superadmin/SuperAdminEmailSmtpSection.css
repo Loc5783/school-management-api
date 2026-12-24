@@ -61,8 +61,8 @@
 
 .sa-smtp-server-grid {
   display: grid;
-  grid-template-columns: minmax(170px, 1.15fr) minmax(175px, 1.05fr) minmax(190px, 1.2fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   align-items: start;
 }
 
@@ -72,7 +72,8 @@
   background: #FFFDF7;
   border: 1px solid #DFD3B6;
   display: grid;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .sa-smtp-secret-label-row {
@@ -204,9 +205,31 @@
   background: #FFFFFF !important;
 }
 
-@media (max-width: 960px) {
-  .sa-smtp-server-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 1140px) {
+  .hn-campus-settings-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+.hn-campus-settings-layout,
+.hn-campus-settings-form,
+.hn-form-section-card,
+.hn-fields-stack,
+.hn-field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .sa-smtp-server-grid,
+  .sa-target-school-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .hn-campus-settings-form .sa-addon-pricing-controls select,
+  .hn-campus-settings-form .sa-addon-pricing-controls input {
+    min-width: 0 !important;
+    max-width: 100%;
   }
 }
 
