@@ -80,7 +80,7 @@ export default function TimesheetDayDetailTable({
         Boolean(d.checkInTime || d.checkOutTime || d.dailyCong > 0) ||
         ['MISSING_CHECKOUT', 'PAID_LEAVE', 'UNPAID_LEAVE', 'LATE', 'LATE_EARLY'].includes(d.statusCode)
     );
-    return active.length > 0 ? active : allDays.filter((d) => !d.isFuture);
+    return active.length > 0 ? active : allDays.filter((d) => !d.isFuture && d.statusCode !== 'PRE_HIRE');
   }, [allDays, showAllDays]);
 
   const openOverride = (day) => {

@@ -3,7 +3,7 @@
  */
 
 export const PLATFORM_ACTION_LABELS = {
-  CREATE_SCHOOL_WITH_ADMIN: 'Khởi tạo trường học mới & Account Admin riêng',
+  CREATE_SCHOOL_WITH_ADMIN: 'Khởi tạo trường học mới & Tài khoản Admin riêng',
   UPDATE_SCHOOL_CONFIG: 'Cập nhật cấu hình / Phân hệ / Mật khẩu trường',
   CREATE_SCHOOL_CAMPUS: 'Mở thêm phân hiệu / cơ sở cho trường',
   UPDATE_SCHOOL_CAMPUS: 'Cập nhật thông tin phân hiệu của trường',

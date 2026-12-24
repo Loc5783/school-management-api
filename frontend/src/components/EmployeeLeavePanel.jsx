@@ -11,13 +11,7 @@ import LeaveShortageAlertBar from './hr/LeaveShortageAlertBar';
 import { LEAVE_TYPE_LABEL, formatLeaveDateVi } from './hr/leaveUiHelpers';
 import DatePickerInput from './ui/DatePickerInput';
 
-const today = () =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 const STATUS_LABEL = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' };
 
@@ -38,13 +32,9 @@ const FILTER_INPUT_STYLE = { minHeight: 38, padding: '0 10px', borderRadius: 10,
 const FILTER_LABEL_STYLE = { display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#4B5D4C' };
 
 /**
- * Bảng duyệt đơn xin nghỉ phép nhân sự gọn trực diện.
- *
- * @param {Object} props
- * @param {boolean} props.canApprove - Quyền thực hiện Duyệt / Từ chối đơn nghỉ
- * @param {(date: string) => void} props.onOpenStaffing - Điều hướng nhanh sang màn hình Phân công ngày
+ * Bảng duyệt đơn xin nghỉ phép nhân sự gọn trực diện (`canApprove`, `onOpenStaffing`, `onPendingCountChange`).
  */
-export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
+export default function EmployeeLeavePanel({ canApprove, onOpenStaffing, onPendingCountChange }) {
   const [year, setYear] = useState(Number(today().slice(0, 4)));
   const [date, setDate] = useState(today);
   const [status, setStatus] = useState('pending');
@@ -65,7 +55,11 @@ export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
       ]);
       setImpact(overviewRes.data?.data?.impact || null);
       setRequests(requestsRes.data?.data || []);
-      setPagination(requestsRes.data?.pagination || { page: 1, totalPages: 1, total: 0 });
+      const pag = requestsRes.data?.pagination || { page: 1, totalPages: 1, total: 0 };
+      setPagination(pag);
+      if (status === 'pending' && typeof onPendingCountChange === 'function') {
+        onPendingCountChange(pag.total || 0);
+      }
       setState((old) => ({ ...old, loading: false }));
     } catch (error) {
       setState((old) => ({
@@ -74,7 +68,7 @@ export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
         error: error.response?.data?.message || 'Không thể tải danh sách đơn nghỉ phép.'
       }));
     }
-  }, [year, date, status, page]);
+  }, [year, date, status, page, onPendingCountChange]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -90,14 +84,23 @@ export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
         approved: review.approved,
         rejectionReason: review.approved ? '' : reviewNote
       });
+      const wasApproved = Boolean(review.approved);
+      const rawApprovedStart = review.item?.startDate ? String(review.item.startDate) : '';
+      const approvedStartYmd = /^\d{4}-\d{2}-\d{2}/.test(rawApprovedStart)
+        ? rawApprovedStart.slice(0, 10)
+        : '';
       setReview(null);
       setReviewNote('');
-      await load();
+      if (wasApproved && approvedStartYmd && approvedStartYmd !== date) {
+        setDate(approvedStartYmd);
+      } else {
+        await load();
+      }
       setState((old) => ({
         ...old,
         saving: false,
-        notice: review.approved
-          ? 'Đã duyệt đơn nghỉ phép. Cảnh báo lớp thiếu giáo viên đã được cập nhật.'
+        notice: wasApproved
+          ? 'Đã duyệt đơn nghỉ phép. Ngày kiểm tra lớp đã chuyển tới ngày nghỉ để rà soát cảnh báo thiếu giáo viên.'
           : 'Đã từ chối đơn nghỉ phép.'
       }));
     } catch (error) {

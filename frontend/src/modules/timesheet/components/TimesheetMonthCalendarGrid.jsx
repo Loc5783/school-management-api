@@ -13,7 +13,7 @@ const WEEKDAY_HEADERS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Th
 const toMondayFirstIndex = (vnDayOfWeek) => (vnDayOfWeek === 0 ? 6 : vnDayOfWeek - 1);
 
 const resolveTileModifier = (day) => {
-  if (day.isFuture) return 'is-future';
+  if (day.isFuture || day.statusCode === 'PRE_HIRE') return 'is-future';
   if (day.statusCode === 'DONE' || day.statusCode === 'WORKING') return 'is-good';
   if (day.statusCode === 'LATE' || day.statusCode === 'HALF_DAY' || day.statusCode === 'PAID_LEAVE') {
     return 'is-warn';
@@ -114,7 +114,7 @@ export default function TimesheetMonthCalendarGrid({
                   </div>
                 ) : (
                   <div className="kx-ts-cal-empty-time">
-                    {day.isFuture ? '—' : day.isSunday ? 'Nghỉ tuần' : '--:--'}
+                    {day.isFuture || day.statusCode === 'PRE_HIRE' ? '—' : day.isSunday ? 'Nghỉ tuần' : '--:--'}
                   </div>
                 )}
 

@@ -3612,13 +3612,17 @@ export default function MultiSchoolManagement() {
                         maxLength={120}
                         placeholder="VD: Cô Nguyễn Thị Minh"
                         value={createForm.representativeName}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
                           setCreateForm((prev) => ({
                             ...prev,
-                            representativeName: e.target.value,
-                            adminFullName: prev.adminFullName || e.target.value
-                          }))
-                        }
+                            representativeName: nextVal,
+                            adminFullName:
+                              !prev.adminFullNameTouched || prev.adminFullName === prev.representativeName
+                                ? nextVal
+                                : prev.adminFullName
+                          }));
+                        }}
                       />
                     </label>
 
@@ -3812,7 +3816,13 @@ export default function MultiSchoolManagement() {
                         autoComplete="off"
                         placeholder="VD: Nguyễn Thị Minh"
                         value={createForm.adminFullName}
-                        onChange={(e) => setCreateForm({ ...createForm, adminFullName: e.target.value })}
+                        onChange={(e) =>
+                          setCreateForm((prev) => ({
+                            ...prev,
+                            adminFullName: e.target.value,
+                            adminFullNameTouched: Boolean(e.target.value.trim())
+                          }))
+                        }
                       />
                     </label>
                   </div>

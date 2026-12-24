@@ -147,6 +147,7 @@ function calculateDailyWorkCong({
 function evaluateDailyTimesheetEntry({
   dateKey,
   todayKey,
+  hireDateKey = '',
   record = null,
   shift = null,
   leave = null,
@@ -156,6 +157,7 @@ function evaluateDailyTimesheetEntry({
   const isSunday = dayOfWeek === 0;
   const isFuture = Boolean(todayKey && dateKey > todayKey);
   const isToday = dateKey === todayKey;
+  const isPreHire = Boolean(hireDateKey && dateKey < hireDateKey && !record?.checkInTime && !record?.checkOutTime && !leave);
 
   const startTimeStr = shift?.startTime || record?.scheduledStartTime || cfg.morningStart;
   const endTimeStr = shift?.endTime || cfg.afternoonEnd;
@@ -230,6 +232,9 @@ function evaluateDailyTimesheetEntry({
   } else if (isSunday) {
     statusCode = 'WEEKEND';
     statusLabel = 'Chủ nhật';
+  } else if (isPreHire) {
+    statusCode = 'PRE_HIRE';
+    statusLabel = 'Chưa nhận việc';
   } else if (!isFuture && !isToday) {
     statusCode = 'ABSENT';
     statusLabel = 'Vắng mặt';
@@ -246,7 +251,8 @@ function evaluateDailyTimesheetEntry({
     dayOfWeek,
     isSunday,
     isFuture,
-    shiftName: cleanShiftName || (isSunday ? 'Nghỉ cuối tuần' : 'Ca Hành chính'),
+    isPreHire,
+    shiftName: cleanShiftName || (isSunday ? 'Nghỉ cuối tuần' : isPreHire ? 'Chưa nhận việc' : 'Ca Hành chính'),
     shiftHours: shiftHoursText,
     shiftLabel: cleanShiftName ? `${cleanShiftName} · ${shiftHoursText}` : shiftHoursText,
     checkInTime: checkIn ? checkIn.toISOString() : null,
@@ -263,7 +269,7 @@ function evaluateDailyTimesheetEntry({
     statusCode,
     statusLabel,
     note: record?.note || leave?.reason || '',
-    canRequestCorrection: !isFuture && (!checkIn || (!checkOut && !isToday)) && !isSunday && !hasLeave
+    canRequestCorrection: !isFuture && !isPreHire && (!checkIn || (!checkOut && !isToday)) && !isSunday && !hasLeave
   };
 }
 

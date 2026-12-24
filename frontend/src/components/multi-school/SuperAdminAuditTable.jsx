@@ -6,6 +6,13 @@ import {
   SCHOOL_ACTION_LABELS
 } from './superAdminAuditConstants';
 
+const formatActorHandle = (rawActor) => {
+  const s = String(rawActor || '').trim();
+  if (!s) return '@system';
+  if (s.includes('@')) return s.replace(/^@+(?=[^@\s]+\s+@)/, '');
+  return `@${s.replace(/^@+/, '')}`;
+};
+
 /**
  * Bảng hiển thị danh sách bản ghi Nhật ký SuperAdmin (cấp nền tảng có Địa chỉ IP & cấp trường học).
  */
@@ -40,7 +47,7 @@ export default function SuperAdminAuditTable({ logType, logs = [] }) {
                     {formatAuditDateTime(log.occurredAt || log.createdAt)}
                   </td>
                   <td>
-                    <strong>@{log.actorUsername}</strong>
+                    <strong>{formatActorHandle(log.actorUsername)}</strong>
                     {log.actorFullName && log.actorFullName !== log.actorUsername && (
                       <small style={{ display: 'block', color: '#475569' }}>{log.actorFullName}</small>
                     )}
@@ -73,7 +80,9 @@ export default function SuperAdminAuditTable({ logType, logs = [] }) {
                         Array.isArray(log.details?.preservedAdmins) && log.details.preservedAdmins.length > 0
                           ? `Giữ lại Admin: @${log.details.preservedAdmins.join(', @')}`
                           : '',
-                        log.details?.adminUsername ? `Admin trường: @${log.details.adminUsername}` : '',
+                        log.details?.adminUsername
+                          ? `${log.details?.createdRole ? ACTOR_ROLE_LABELS[log.details.createdRole] || 'Tài khoản' : 'Admin trường'}: @${String(log.details.adminUsername).replace(/^@+/, '')}`
+                          : '',
                         log.details?.asSchoolAdmin ? `Phiên hỗ trợ: @${log.details.asSchoolAdmin}` : '',
                         log.details?.reason || log.details?.supportReason
                           ? `Lý do: ${log.details.reason || log.details.supportReason}`
@@ -102,7 +111,7 @@ export default function SuperAdminAuditTable({ logType, logs = [] }) {
                   {log.schoolName && <small>{log.schoolName}</small>}
                 </td>
                 <td>
-                  <strong>{log.logType === 'webhook' ? log.actorUsername : `@${log.actorUsername}`}</strong>
+                  <strong>{log.logType === 'webhook' ? log.actorUsername : formatActorHandle(log.actorUsername)}</strong>
                   {log.actorRole && <small>{ACTOR_ROLE_LABELS[log.actorRole] || log.actorRole}</small>}
                 </td>
                 <td>

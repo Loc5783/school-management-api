@@ -575,6 +575,14 @@ export default function WeeklyMenuBuilderModal({
           safeReplacementOptions: mergedDishes.filter((d) => {
             if (String(d._id) === String(sourceDish._id)) return false;
             if ((REPLACEMENT_CATEGORY_GROUP[d.category] || d.category) !== sourceGroup) return false;
+            const dNameLower = String(d.name || '').toLowerCase();
+            const dishSuitableAges = Array.isArray(d.suitableAgeGroups) ? d.suitableAgeGroups : [];
+            const isInfantOnlyCandidate =
+              /\(\s*nhũ\s*nhi\s*\)|bột\s+nhũ\s+nhi|cháo\s+rây\s+nhũ\s+nhi/i.test(dNameLower) ||
+              (dishSuitableAges.length === 1 && dishSuitableAges[0] === 'infant');
+            if (isInfantOnlyCandidate && menuForm?.menuScope !== 'infant_group') {
+              return false;
+            }
             const candidateCodes = extractDishAllergenCodes(d);
             if (candidateCodes.some((code) => avoidAllergens.has(code))) return false;
             // [P0-4] Chặn thêm chất dị ứng nguyên văn ngoài 10 nhóm chuẩn (VD: "đậu đỏ") kể cả trên món có cờ thay thế

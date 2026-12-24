@@ -29,6 +29,7 @@ import { HrAccountSeparationPanel } from '../modules/hr';
 import {
   createEmployee,
   deleteEmployeeMedia,
+  getEmployeeLeaves,
   getEmployees,
   getEmployeeHistory,
   getStaffAccounts,
@@ -401,6 +402,7 @@ export default function EmployeeManagement() {
     [declaredCampuses]
   );
   const [pendingCorrections, setPendingCorrections] = useState([]);
+  const [pendingLeavesCount, setPendingLeavesCount] = useState(0);
   const [selectedRecalcDate, setSelectedRecalcDate] = useState('');
   const [notice, setNotice] = useState(null); // { type: 'success' | 'error', text: '' }
   const [formError, setFormError] = useState('');
@@ -565,11 +567,14 @@ export default function EmployeeManagement() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [employeeRes, correctionRes, staffAccountRes, campusRes] = await Promise.all([
+      const [employeeRes, correctionRes, leaveCountRes, staffAccountRes, campusRes] = await Promise.all([
         getEmployees(),
         canApproveTimekeeping && hasTimekeeping
           ? getPendingCorrections().catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
+        canReviewHr
+          ? getEmployeeLeaves({ status: 'pending', page: 1, limit: 1 }).catch(() => ({ data: { pagination: { total: 0 }, data: [] } }))
+          : Promise.resolve({ data: { pagination: { total: 0 }, data: [] } }),
         canManageHr ? getStaffAccounts() : Promise.resolve({ data: { data: [] } }),
         getSchoolCampuses().catch(() => ({ data: { data: { campuses: [] } } }))
       ]);
@@ -578,6 +583,9 @@ export default function EmployeeManagement() {
       }
       setEmployees((employeeRes.data.data || []).filter((emp) => emp.userId?.role !== 'admin'));
       setPendingCorrections(correctionRes.data.data || []);
+      setPendingLeavesCount(
+        Number(leaveCountRes.data?.pagination?.total ?? (leaveCountRes.data?.data || []).length ?? 0)
+      );
       setStaffAccounts((staffAccountRes.data.data || []).filter((acc) => acc.role !== 'admin'));
       setOperationalAdmins(staffAccountRes.data?.operationalAdmins || []);
       setDeclaredCampuses(campusRes.data?.data?.campuses || []);
@@ -1339,9 +1347,9 @@ export default function EmployeeManagement() {
     ? [
         {
           id: 'vp_leave',
-          label: 'Đơn nghỉ phép & Cảnh báo thiếu GV',
+          label: `Đơn nghỉ phép & Cảnh báo thiếu GV${pendingLeavesCount ? ` (${pendingLeavesCount})` : ''}`,
           icon: 'calendar',
-          subTabs: [['leave', 'Đơn nghỉ phép', 'calendar']]
+          subTabs: [['leave', pendingLeavesCount ? `Đơn nghỉ phép (${pendingLeavesCount})` : 'Đơn nghỉ phép', 'calendar']]
         },
         {
           id: 'vp_staffing',
@@ -1379,14 +1387,18 @@ export default function EmployeeManagement() {
               {
                 id: 'approvals',
                 label: `${canManageHr && hasTimekeeping ? '3' : '2'}. Đơn bù công & Nghỉ phép${
-                  pendingCorrections.length ? ` (${pendingCorrections.length})` : ''
+                  pendingCorrections.length + pendingLeavesCount
+                    ? ` (${pendingCorrections.length + pendingLeavesCount})`
+                    : ''
                 }`,
                 icon: 'calendar',
                 subTabs: [
                   ...(canApproveTimekeeping && hasTimekeeping
                     ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']]
                     : []),
-                  ...(canReviewHr ? [['leave', 'Đơn nghỉ phép', 'calendar']] : [])
+                  ...(canReviewHr
+                    ? [['leave', pendingLeavesCount ? `Đơn nghỉ phép (${pendingLeavesCount})` : 'Đơn nghỉ phép', 'calendar']]
+                    : [])
                 ]
               }
             ]
@@ -1863,6 +1875,7 @@ export default function EmployeeManagement() {
           <EmployeeLeavePanel
             canApprove={canReviewHr}
             onOpenStaffing={(date) => { setStaffingDate(date); changeTab('staffing'); }}
+            onPendingCountChange={(nextCount) => setPendingLeavesCount(Number(nextCount) || 0)}
           />
         )}
 

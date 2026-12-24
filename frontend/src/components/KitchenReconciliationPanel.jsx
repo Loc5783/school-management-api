@@ -212,12 +212,17 @@ export default function KitchenReconciliationPanel({ date, role, campus = '' }) 
                 >
                   {mealLabels[meal.mealType] || meal.mealType}:{' '}
                   {meal.allergyConflicts
-                    ? `${meal.allergyConflicts} xung đột dị ứng`
+                    ? `${meal.allergyConflicts} xung đột dị ứng chưa xử lý`
                     : meal.ready
                       ? 'đã kiểm thực'
                       : 'chưa hoàn tất kiểm thực'}
                 </span>
               ))}
+              {(report?.totals?.allergyTrays || 0) > 0 && (
+                <span className="is-ready">
+                  Khay thay thế dị ứng an toàn hôm nay: {report.totals.allergyTrays} khay
+                </span>
+              )}
             </div>
           )}
 

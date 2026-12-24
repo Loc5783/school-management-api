@@ -137,7 +137,10 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       const res = await getPickupClassrooms();
       const list = res.data?.data || [];
       setClassrooms(list);
-      setSelectedClassId((prev) => prev || list[0]?._id || '');
+      const preferredNonEmpty = list.find(
+        (c) => Number(c.studentCount ?? c.enrolledCount ?? c.statistics?.currentStudents ?? 0) > 0
+      );
+      setSelectedClassId((prev) => prev || preferredNonEmpty?._id || list[0]?._id || '');
     } catch {
       // Không chặn trang nếu nhân sự không có danh sách lớp riêng
     }
@@ -204,9 +207,10 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const loadRecords = useCallback(async () => {
     const reqSeq = ++recordsReqRef.current;
     const targetStudentId = isParent ? selectedId : '';
+    const isManagerOverview = ['admin', 'principal'].includes(role) && !classroomId;
     const response = await getPickups({
       pickupDate,
-      ...(activeClassId && !isParent && !isGuard ? { classroomId: activeClassId } : {}),
+      ...(activeClassId && !isParent && !isGuard && !isManagerOverview ? { classroomId: activeClassId } : {}),
       ...(isParent && targetStudentId ? { studentId: targetStudentId } : {})
     });
     if (reqSeq !== recordsReqRef.current) return;

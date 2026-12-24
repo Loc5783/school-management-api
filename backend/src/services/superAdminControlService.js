@@ -2579,11 +2579,34 @@ const listSchoolOperationalLogs = async (query = {}) => {
   ]);
   const tenantMap = await loadTenantMapForItems(rawItems);
 
+  const AUDIT_TARGET_TYPE_LABELS_VI = {
+    InternalAnnouncement: 'Thông báo nội bộ',
+    User: 'Tài khoản người dùng',
+    Employee: 'Hồ sơ nhân sự',
+    Student: 'Hồ sơ học sinh',
+    Classroom: 'Lớp học',
+    Tenant: 'Đơn vị trường học',
+    Menu: 'Thực đơn tuần',
+    TuitionFee: 'Phiếu học phí',
+    Payroll: 'Bảng lương tháng',
+    LeaveRequest: 'Đơn nghỉ phép nhân sự',
+    StudentLeaveRequest: 'Đơn xin nghỉ học sinh',
+    PickupRecord: 'Phiếu đón trả trẻ',
+    TimekeepingDevice: 'Thiết bị chấm công'
+  };
+
   const items = rawItems.map((item) => {
     const tInfo = item.tenantId ? tenantMap.get(String(item.tenantId)) : null;
     const targetHint = item.after?.username
-      ? `@${item.after.username}${item.after.role ? ` (${item.after.role})` : ''}`
-      : (item.after?.fullName || item.after?.studentCode || item.reason || '');
+      ? `@${String(item.after.username).replace(/^@+/, '')}${item.after.role ? ` (${item.after.role})` : ''}`
+      : (item.after?.fullName || item.after?.studentCode || '');
+    const cleanReason = String(item.reason || '').trim();
+    const summaryParts = [];
+    if (targetHint) summaryParts.push(targetHint);
+    if (cleanReason && cleanReason.toLowerCase() !== targetHint.toLowerCase()) {
+      summaryParts.push(cleanReason);
+    }
+    const targetTypeVi = AUDIT_TARGET_TYPE_LABELS_VI[item.targetType] || item.targetType || 'Nghiệp vụ trường';
     return {
       _id: item._id,
       logType: 'school_audit',
@@ -2591,12 +2614,12 @@ const listSchoolOperationalLogs = async (query = {}) => {
       schoolId: item.tenantId || null,
       schoolCode: tInfo?.code || 'N/A',
       schoolName: tInfo?.name || '',
-      actorUsername: item.actorUsername || item.actorName || 'admin',
+      actorUsername: String(item.actorUsername || item.actorName || 'admin').replace(/^@+/, ''),
       actorName: item.actorName || '',
       actorRole: item.actorRole || '',
       action: item.action,
       targetType: item.targetType,
-      summary: [targetHint, item.reason].filter(Boolean).join(' · ') || `Bảng: ${item.targetType}`
+      summary: summaryParts.join(' · ') || `Đối tượng: ${targetTypeVi}`
     };
   });
 
@@ -3018,7 +3041,7 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
           {
             actorId: actor._id,
             actorUsername: actor.username || 'superadmin',
-            action: 'UPDATE_SCHOOL_CONFIG',
+            action: 'SUPERADMIN_CREATE_SCHOOL_ACCOUNT',
             targetType: 'school_user',
             targetId: String(createdUser._id),
             details: {

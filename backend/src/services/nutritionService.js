@@ -1206,7 +1206,12 @@ const evaluateDayStudentMealConflicts = (
                     ? ''
                     : (matchedSub?.replacementDishName || defaultAction || 'Khay chế biến riêng không chứa dị nguyên');
                 if (!conflictsByStudent.has(sid)) conflictsByStudent.set(sid, []);
-                conflictsByStudent.get(sid).push({
+                const existingHits = conflictsByStudent.get(sid);
+                const dedupKey = `${slotType}::${String(item.dishId || dishDoc?._id || dishName)}::${label}`;
+                if (existingHits.some((h) => `${h.mealType}::${String(h.dishId || h.dishName)}::${h.label}` === dedupKey)) {
+                    return;
+                }
+                existingHits.push({
                     baseMeal,
                     mealType: slotType,
                     dishId: item.dishId || dishDoc?._id || null,
@@ -1227,9 +1232,11 @@ const evaluateDayStudentMealConflicts = (
                 const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
                 const matchedStdCodes = codes.filter((c) => c && c !== 'other' && dishAllergens.includes(c));
                 if (matchedStdCodes.length > 0) {
-                    matchedStdCodes.forEach((hitCode) => {
-                        recordHit(hitCode, al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || al.allergen, al.severity || 'moderate', 'allergy', '');
-                    });
+                    const subPreferredCode = matchedStdCodes.find((c) =>
+                        substitutionLookup?.byAllergenAndDish?.has?.(`${c}::${String(item.dishId || '')}`) ||
+                        substitutionLookup?.byAllergen?.has?.(c)
+                    ) || matchedStdCodes[0];
+                    recordHit(subPreferredCode, al.allergenLabel || ALLERGEN_LABELS_VI[subPreferredCode] || al.allergen, al.severity || 'moderate', 'allergy', '');
                 } else if (codes.includes('other')) {
                     const rawLookup = al.rawTerm || al.note || al.allergen || '';
                     if (rawLookup && dishFullText.includes(normalizeText(rawLookup))) {

@@ -2,11 +2,7 @@
 
 /**
  * @fileoverview Dịch vụ Tổng hợp Bảng Chấm Công Tháng & Bảng Công Cá Nhân (`timesheetReport.service.js`).
- *
- * Đảm bảo:
- * - Cách ly tuyệt đối `tenantId` và `campusScopeService` (Điều 3 `AGENTS.md`).
- * - Triệt tiêu `N+1` query: gom toàn bộ truy vấn tháng bằng `Promise.all` + `.lean()` (Điều 4 `AGENTS.md`).
- * - Bảng chấm công tuyệt đối KHÔNG trả về bất kỳ trường tiền lương nào (an toàn 100% cho vai trò HR).
+ * Cách ly `tenantId` & `campusScopeService`, gom truy vấn bằng `Promise.all` + `.lean()`, không trả tiền lương cho HR.
  */
 
 const Employee = require('../../../models/zone2_hr/Employee');
@@ -177,6 +173,9 @@ async function buildTimesheetRowsForEmployees({ employees, period, tenantFilter 
       ? getPersonCodeVariants(String(emp.employeeCode).toUpperCase())
       : [];
 
+    const rawHireDate = emp.startDate || emp.contractStartDate || emp.createdAt || emp.userId?.createdAt || null;
+    const hireDateKey = rawHireDate ? getWorkDate(rawHireDate, DEFAULT_SCHOOL_TIMEZONE) : '';
+
     let actualPresentDays = 0;
     let normalHours = 0;
     let overtimeHours = 0;
@@ -205,7 +204,7 @@ async function buildTimesheetRowsForEmployees({ employees, period, tenantFilter 
       }
 
       const dayLeave = empLeaves.find((lv) => lv.fromKey <= dateKey && lv.toKey >= dateKey) || null;
-      const entry = evaluateDailyTimesheetEntry({ dateKey, todayKey, record: rec, shift: dayShift, leave: dayLeave });
+      const entry = evaluateDailyTimesheetEntry({ dateKey, todayKey, hireDateKey, record: rec, shift: dayShift, leave: dayLeave });
 
       if (entry.workCong >= 0.5 || entry.normalHours >= 3.5) actualPresentDays += 1;
       normalHours += entry.normalHours;
@@ -263,9 +262,9 @@ async function getMonthlyTimesheetReport({ req, tenantFilter, query = {} }) {
     : baseFilter;
 
   const rawEmployees = await Employee.find(empFilter)
-    .select('fullName employeeCode avatarUrl position payrollRole departmentId departmentCode departmentName campus campusCode status userId tenantId')
+    .select('fullName employeeCode avatarUrl position payrollRole departmentId departmentCode departmentName campus campusCode status startDate contractStartDate createdAt userId tenantId')
     .populate({ path: 'departmentId', match: tenantFilter, select: 'name code' })
-    .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile' })
+    .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile createdAt' })
     .sort({ fullName: 1 })
     .lean();
 
@@ -328,7 +327,8 @@ async function getMyMonthlyTimesheet({ user, tenantFilter, query = {} }) {
       position: user.employeeInfo?.position || user.role,
       departmentName: 'Nhân sự nhà trường',
       campus: user.employeeInfo?.campus || 'Cơ sở chính',
-      status: 'active'
+      status: 'active',
+      createdAt: user.createdAt || null
     };
   }
 

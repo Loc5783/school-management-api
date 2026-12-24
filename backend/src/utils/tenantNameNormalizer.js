@@ -9,10 +9,12 @@
 
 const ACRONYM_WORDS = new Set([
   'FPT', 'THPT', 'THCS', 'MN', 'GD', 'ĐT', 'TP', 'TPHCM', 'HCM', 'HN',
-  'VN', 'KINDEXA', 'SAAS', 'CS1', 'CS2', 'CS3', 'QT', 'BC', 'DL'
+  'VN', 'SAAS', 'CS', 'CS1', 'CS2', 'CS3', 'CN', 'CN1', 'CN2', 'PH',
+  'QT', 'BC', 'DL', 'QA', 'QC', 'UAT', 'IT', 'AI'
 ]);
 
 const PROPER_PHRASE_REPLACEMENTS = [
+  { pattern: /\bkindexa\b/giu, replacement: 'Kindexa' },
   { pattern: /\bviệt\s+nam\b/giu, replacement: 'Việt Nam' },
   { pattern: /\bhà\s+nội\b/giu, replacement: 'Hà Nội' },
   { pattern: /\bhải\s+phòng\b/giu, replacement: 'Hải Phòng' },
@@ -80,13 +82,20 @@ function normalizeVietnameseSchoolName(rawName) {
   const collapsed = String(rawName || '').trim().replace(/\s+/g, ' ');
   if (!collapsed) return '';
 
-  // Bước 1: Viết hoa chữ đầu câu & xử lý từ viết tắt
-  const tokens = collapsed.split(' ').map((token, index) => {
-    const cleanAlpha = token.replace(/[()[\],.-]/g, '');
-    if (cleanAlpha && ACRONYM_WORDS.has(cleanAlpha.toUpperCase())) {
+  // Bước 1: Viết hoa chữ đầu câu (kể cả từ đầu tiên ngay sau thẻ ngoặc vuông như [QA-TEST]) & xử lý từ viết tắt
+  const rawParts = collapsed.split(' ');
+  let capitalizedFirstAlphaWord = false;
+  const tokens = rawParts.map((token) => {
+    if (/^\[[^\]]+\]$/.test(token)) {
       return token.toUpperCase();
     }
-    if (index === 0) {
+    const cleanAlpha = token.replace(/[()[\],.-]/g, '');
+    if (cleanAlpha && ACRONYM_WORDS.has(cleanAlpha.toUpperCase())) {
+      capitalizedFirstAlphaWord = true;
+      return token.toUpperCase();
+    }
+    if (!capitalizedFirstAlphaWord && cleanAlpha) {
+      capitalizedFirstAlphaWord = true;
       return capitalizeWord(token);
     }
     return token;

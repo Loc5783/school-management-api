@@ -137,7 +137,9 @@ export default function MyTimesheetPage() {
                 <span>
                   {ts.lateCount + ts.missingCheckoutCount > 0
                     ? `${ts.lateCount} lần đi muộn · ${ts.missingCheckoutCount} ngày thiếu giờ ra`
-                    : 'Chuyên cần tốt — Không thiếu lượt chấm'}
+                    : ts.actualPresentDays === 0 && ts.totalCong === 0
+                      ? 'Chưa phát sinh dữ liệu chấm công trong kỳ'
+                      : 'Chuyên cần tốt — Không thiếu lượt chấm'}
                 </span>
               </article>
             </section>

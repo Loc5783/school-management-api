@@ -74,7 +74,8 @@ export function suggestCampusCodeFromName(rawName = '') {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 18);
+    .slice(0, 18)
+    .replace(/^-+|-+$/g, '');
 
   if (normalized.length >= 2) return normalized;
   return 'PH-MOI';

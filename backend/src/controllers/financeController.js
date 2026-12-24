@@ -812,7 +812,11 @@ const getAccountingProcurementOverview = async (req, res) => {
         const targetCampus = resolveEffectiveReadCampus(req);
         const campusCond = buildCampusMongoCondition(targetCampus);
         const reqFilter = mergeFilterWithCampus(
-            { createdAt: { $gte: start, $lt: end }, status: { $in: ['pending', 'approved_l1'] }, ...tenantFilter },
+            {
+                createdAt: { $gte: start, $lt: end },
+                status: { $in: ['pending', 'approved_l1', 'approved', 'approved_l2'] },
+                ...tenantFilter
+            },
             campusCond
         );
         let scopedReqIdsForOrders = null;

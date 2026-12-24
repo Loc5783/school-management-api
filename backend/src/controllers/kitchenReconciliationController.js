@@ -139,12 +139,22 @@ const loadReport = async (dateKey, req = null, explicitCampus = null) => {
         const serving = servingByClass.get(id);
         const hasPublishedMenu = publishedClassIds.has(id);
         const isScopedForMenu = hasPublishedMenu || (serving?.cookedCount !== null && serving?.cookedCount !== undefined);
+        const liveAllergyTrays = isScopedForMenu
+            ? Number(
+                planned?.allergyReplacementCount ??
+                planned?.mealBreakdown?.lunch?.allergyReplacement ??
+                (Array.isArray(planned?.presentAllergyStudents)
+                    ? planned.presentAllergyStudents.filter((s) => s.hasTodayMenuConflict).length
+                    : 0)
+            )
+            : 0;
         return {
             classroomId: id,
             className: planned?.className || oldClassNames.get(id) || 'Lớp đã lưu trữ',
             hasPublishedMenu,
             isScopedForMenu,
             planned: isScopedForMenu ? (planned?.recommendedServings || 0) : 0,
+            allergyTrays: liveAllergyTrays,
             unmarked: isScopedForMenu ? (planned?.unmarkedCount || 0) : 0,
             cooked: serving?.cookedCount ?? null,
             delivered: serving?.deliveredCount ?? null,
@@ -247,11 +257,12 @@ const loadReport = async (dateKey, req = null, explicitCampus = null) => {
     const totals = scopedRows.reduce(
         (sum, row) => ({
             planned: sum.planned + row.planned,
+            allergyTrays: sum.allergyTrays + (row.allergyTrays || 0),
             cooked: sum.cooked + (row.cooked || 0),
             delivered: sum.delivered + (row.delivered || 0),
             received: sum.received + (row.received || 0)
         }),
-        { planned: 0, cooked: 0, delivered: 0, received: 0 }
+        { planned: 0, allergyTrays: 0, cooked: 0, delivered: 0, received: 0 }
     );
 
     const closing = hydrateClosingRecord(rawClosing);

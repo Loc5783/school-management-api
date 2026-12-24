@@ -2970,8 +2970,15 @@ const generateMonthlyPayroll = async (req, res) => {
 
                 // Formula: (baseSalary / standardWorkDays) * (actualWorkDays + paidLeaveDays)
                 const earnedBase = (baseSalary / standardWorkDays) * Math.min(actualWorkDays + paidLeaveDays, standardWorkDays);
-                const insuranceDeduction = existing?.insuranceConfirmed
-                    ? existing.deductions.insurance : Math.round(baseSalary * 0.105);
+                const { resolveMonthlyEmployeeInsuranceDeduction } = require('../services/payrollInsuranceRuleHelper');
+                const insuranceCalc = resolveMonthlyEmployeeInsuranceDeduction({
+                    baseSalary,
+                    standardWorkDays,
+                    actualWorkDays,
+                    paidLeaveDays,
+                    existingPayroll: existing
+                });
+                const insuranceDeduction = insuranceCalc.insuranceDeduction;
                 const otherAllowance = existing?.allowances?.other || 0;
                 const advancePayment = existing?.deductions?.advancePayment || 0;
                 const otherDeduction = existing?.deductions?.other || 0;
@@ -3015,7 +3022,7 @@ const generateMonthlyPayroll = async (req, res) => {
                     netSalary,
                     deductionShortfall,
                     insuranceConfirmed: existing?.insuranceConfirmed || false,
-                    insuranceBasisNote: existing?.insuranceBasisNote || '',
+                    insuranceBasisNote: insuranceCalc.insuranceBasisNote,
                     status: 'draft',
                     note: existing?.note || ''
                 };
