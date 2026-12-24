@@ -91,3 +91,57 @@ export function computeFutureDaysIso(days = 30) {
   d.setDate(d.getDate() + Number(days || 30));
   return d.toISOString().slice(0, 10);
 }
+
+/**
+ * Suy luận gói Preset đang khớp với cấu hình `createForm` hiện tại để khi chuyển qua lại
+ * giữa Form Nhanh <-> Form Nâng Cao 3 Tab không bị nhảy nhầm nhãn gói hoặc mất tùy chỉnh riêng.
+ *
+ * @param {Object} createForm - Dữ liệu form khởi tạo trường hiện tại.
+ * @param {Object} moduleSets - Tập khóa phân hệ chuẩn (`allModuleKeys`, `basicModuleKeys`, `coreModuleKeys`).
+ * @returns {string} ID của preset khớp (`'full' | 'standard' | 'core' | 'trial'`) hoặc `'custom'`.
+ */
+export function resolveActiveQuickPresetId(
+  createForm = {},
+  { allModuleKeys = [], basicModuleKeys = [], coreModuleKeys = [] } = {}
+) {
+  const hasCustomPricing =
+    Boolean(createForm.useCustomBasePrice) ||
+    Number(createForm.discountPercent || 0) > 0 ||
+    Object.keys(createForm.addonOverrides || {}).length > 0;
+  if (hasCustomPricing) return 'custom';
+
+  const currentSet = new Set(createForm.enabledModules || []);
+  const sameSet = (targetArr = []) =>
+    targetArr.length > 0 &&
+    currentSet.size === targetArr.length &&
+    targetArr.every((k) => currentSet.has(k));
+
+  if (createForm.subscriptionPlan === 'trial' && sameSet(allModuleKeys)) {
+    return 'trial';
+  }
+  if (
+    createForm.subscriptionPlan === 'professional' &&
+    sameSet(allModuleKeys) &&
+    Number(createForm.maxCampuses) === 3 &&
+    Number(createForm.maxStudents) === 800
+  ) {
+    return 'full';
+  }
+  if (
+    createForm.subscriptionPlan === 'standard' &&
+    sameSet(basicModuleKeys) &&
+    Number(createForm.maxCampuses) === 2 &&
+    Number(createForm.maxStudents) === 400
+  ) {
+    return 'standard';
+  }
+  if (
+    createForm.subscriptionPlan === 'standard' &&
+    sameSet(coreModuleKeys) &&
+    Number(createForm.maxCampuses) === 1 &&
+    Number(createForm.maxStudents) === 250
+  ) {
+    return 'core';
+  }
+  return 'custom';
+}

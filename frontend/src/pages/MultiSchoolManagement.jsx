@@ -36,7 +36,11 @@ import {
 import SuperAdminCampusQuotaPanel from '../components/SuperAdminCampusQuotaPanel';
 import CrossSchoolDuplicateBanner from '../components/multi-school/CrossSchoolDuplicateBanner';
 import SuperAdminSchoolPurgeModal from '../components/multi-school/SuperAdminSchoolPurgeModal';
-import { QuickCampusModal, QuickCreateSchoolModal } from '../modules/multi-school';
+import {
+  QuickCampusModal,
+  QuickCreateSchoolModal,
+  useCreateSchoolDraft
+} from '../modules/multi-school';
 import { getStoredSuperAdminUser, getStoredUser } from '../utils/storage';
 import './MultiSchoolManagement.css';
 
@@ -422,11 +426,26 @@ export default function MultiSchoolManagement() {
   const [auditJumpSchoolId, setAuditJumpSchoolId] = useState('all');
   const [auditJumpLogType, setAuditJumpLogType] = useState('school_audit');
 
-  // Modal Tạo Trường Mới
+  // Modal Tạo Trường Mới (lưu giữ bản nháp tự động qua useCreateSchoolDraft — chống mất dữ liệu khi click ra ngoài hoặc chuyển 3 tab, CRT-02)
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createModalTab, setCreateModalTab] = useState('info');
-  const [createForm, setCreateForm] = useState(() => makeEmptyCreateForm());
-  const [showCreatePass, setShowCreatePass] = useState(false);
+  const allCatalogModuleKeys = useMemo(() => moduleCatalog.map((m) => m.key), [moduleCatalog]);
+  const {
+    createForm,
+    setCreateForm,
+    createAdvancedMode,
+    setCreateAdvancedMode,
+    createModalTab,
+    setCreateModalTab,
+    isCreateDraftDirty,
+    resetCreateDraft,
+    userCheck: createAdminUserCheck
+  } = useCreateSchoolDraft({
+    makeEmptyCreateForm,
+    preschoolStandards: systemSettings?.preschoolStandards,
+    allModuleKeys: allCatalogModuleKeys,
+    isModalOpen: showCreateModal
+  });
+  const [showCreatePass, setShowCreatePass] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
@@ -489,9 +508,8 @@ export default function MultiSchoolManagement() {
   const [supportReasonInput, setSupportReasonInput] = useState('');
   const [supportModalError, setSupportModalError] = useState('');
 
-  // Modal Mở nhanh Phân hiệu 1 bước & cờ chuyển đổi Tạo trường nhanh / nâng cao
+  // Modal Mở nhanh Phân hiệu 1 bước
   const [quickCampusSchool, setQuickCampusSchool] = useState(null);
-  const [createAdvancedMode, setCreateAdvancedMode] = useState(false);
   const [purgeModalState, setPurgeModalState] = useState({
     open: false,
     initialSchool: null,
@@ -705,17 +723,20 @@ export default function MultiSchoolManagement() {
   const openCreateModal = () => {
     setCreateError('');
     setShowCreatePass(true);
-    setCreateModalTab('info');
-    setCreateAdvancedMode(false);
+    setActivePriceEditorKey('');
+    // Chỉ khởi tạo trắng khi chưa có bản nháp đang nhập dở; nếu đang nhập dở mà click ra ngoài rồi mở lại thì giữ nguyên 100% (CRT-02)
+    if (!isCreateDraftDirty && !createAdvancedMode) {
+      resetCreateDraft();
+      setShowCustomPricingBox(false);
+    }
+    setShowCreateModal(true);
+  };
+
+  const handleResetCreateFormDraft = () => {
+    setCreateError('');
     setShowCustomPricingBox(false);
     setActivePriceEditorKey('');
-    setCreateForm(
-      makeEmptyCreateForm(
-        systemSettings?.preschoolStandards || {},
-        moduleCatalog.map((m) => m.key)
-      )
-    );
-    setShowCreateModal(true);
+    resetCreateDraft();
   };
 
   const toggleCreateModule = (modKey) => {
@@ -888,14 +909,16 @@ export default function MultiSchoolManagement() {
           addonOverrides: serializeAddonOverrides(createForm.addonOverrides)
         }
       });
-      setShowCreateModal(false);
-      setHandoverCard({
+      const handoverSnapshot = {
         schoolCode: cleanCode,
         schoolName: createForm.name.trim(),
         username: cleanUser,
         password: plainPass,
         webhookUrl: buildSchoolWebhookTemplate(cleanCode)
-      });
+      };
+      setShowCreateModal(false);
+      handleResetCreateFormDraft();
+      setHandoverCard(handoverSnapshot);
       await load();
       setNotice({ type: 'success', text: res.data?.message || 'Đã khởi tạo trường học mới kèm tài khoản Admin riêng.' });
     } catch (err) {
@@ -1839,7 +1862,7 @@ export default function MultiSchoolManagement() {
                 </button>
               )}
               <button type="button" className="button button-primary" onClick={openCreateModal}>
-                <Icon name="plus" size={16} /> Cấp phép trường
+                <Icon name="plus" size={16} /> {isCreateDraftDirty ? 'Tiếp tục tạo trường (Nháp)' : 'Cấp phép trường'}
               </button>
             </div>
             <div className="topbar-utility-group">
@@ -2524,7 +2547,7 @@ export default function MultiSchoolManagement() {
                       <Icon name="eraser" size={15} /> Dọn / Xóa trắng các trường
                     </button>
                     <button type="button" className="button button-primary" onClick={openCreateModal}>
-                      + Khởi tạo trường mới
+                      {isCreateDraftDirty ? '+ Tiếp tục Khởi tạo trường (Đang có nháp)' : '+ Khởi tạo trường mới'}
                     </button>
                   </div>
                 </div>
@@ -3386,14 +3409,17 @@ export default function MultiSchoolManagement() {
             onClose={() => setShowCreateModal(false)}
             suggestSchoolCodeFromName={suggestSchoolCodeFromName}
             generateRandomAdminPassword={generateRandomAdminPassword}
-            minPasswordLength={systemSettings?.securityPolicy?.minPasswordLength || 6}
-            allModuleKeys={moduleCatalog.map((m) => m.key)}
+            minPasswordLength={systemSettings?.securityPolicy?.minPasswordLength || 10}
+            allModuleKeys={allCatalogModuleKeys}
             basicModuleKeys={BASIC_PRESET_MODULES}
             coreModuleKeys={saasPricing?.coreModules?.length ? saasPricing.coreModules : CORE_ONLY_PRESET_MODULES}
             estimatedPriceLabel={estLabel}
+            isDraftDirty={isCreateDraftDirty}
+            onResetDraft={handleResetCreateFormDraft}
+            userCheck={createAdminUserCheck}
             onSwitchAdvancedMode={() => {
               setCreateAdvancedMode(true);
-              setCreateModalTab('permissions');
+              setCreateModalTab(createForm.name.trim() ? 'permissions' : 'info');
             }}
           />
         );
@@ -3401,7 +3427,15 @@ export default function MultiSchoolManagement() {
 
       {/* MODAL KHỞI TẠO TRƯỜNG MỚI (CHẾ ĐỘ TÙY CHỈNH NÂNG CAO 3 TAB) */}
       {showCreateModal && createAdvancedMode && createPortal(
-        <div className="account-modal-backdrop" role="dialog" aria-modal="true" aria-label="Thêm trường học mới">
+        <div
+          className="account-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thêm trường học mới"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !creating) setShowCreateModal(false);
+          }}
+        >
           <form
             className="account-modal-card student-form sa-modal-wide sa-school-config-modal"
             autoComplete="off"
@@ -3410,7 +3444,7 @@ export default function MultiSchoolManagement() {
           >
             <div className="account-modal-header sa-clean-modal-header">
               <div>
-                <p className="card-kicker">CẤP PHÉP TRƯỜNG MỚI · CHẾ ĐỘ TÙY CHỈNH CHI TIẾT</p>
+                <p className="card-kicker">CẤP PHÉP TRƯỜNG MỚI · CHẾ ĐỘ TÙY CHỈNH CHI TIẾT 3 TAB · TỰ GIỮ BẢN NHÁP</p>
                 <div className="sa-modal-title-row">
                   <h2>Thêm trường học vào hệ thống</h2>
                   {createForm.code && <span className="sa-school-code-pill">{createForm.code}</span>}
@@ -3421,6 +3455,17 @@ export default function MultiSchoolManagement() {
                   >
                     ← Quay lại tạo nhanh 1 bước
                   </button>
+                  {isCreateDraftDirty && (
+                    <button
+                      type="button"
+                      className="sa-link-inline-btn"
+                      disabled={creating}
+                      onClick={handleResetCreateFormDraft}
+                      title="Xóa dữ liệu đang nhập dở để làm lại từ đầu"
+                    >
+                      ↺ Làm mới form
+                    </button>
+                  )}
                 </div>
               </div>
               <button
@@ -3726,6 +3771,23 @@ export default function MultiSchoolManagement() {
                           })
                         }
                       />
+                      {String(createForm.adminUsername || '').trim().length >= 3 && createAdminUserCheck.checked && (
+                        <span className={`sa-live-avail-hint ${createAdminUserCheck.available ? 'is-ok' : 'is-error'}`}>
+                          {createAdminUserCheck.available ? '✓ ' : '✗ '}{createAdminUserCheck.message}
+                          {!createAdminUserCheck.available && createAdminUserCheck.suggestedUsername && (
+                            <button
+                              type="button"
+                              className="sa-link-inline-btn"
+                              style={{ marginLeft: 6 }}
+                              onClick={() =>
+                                setCreateForm((p) => ({ ...p, adminUsername: createAdminUserCheck.suggestedUsername }))
+                              }
+                            >
+                              Dùng @{createAdminUserCheck.suggestedUsername}
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </label>
 
                     <label>
@@ -3811,7 +3873,7 @@ export default function MultiSchoolManagement() {
                       disabled={creating}
                       onClick={() => setShowCreateModal(false)}
                     >
-                      Hủy
+                      Đóng tạm
                     </button>
                     {createModalTab !== 'admin' && (
                       <button
@@ -3825,7 +3887,11 @@ export default function MultiSchoolManagement() {
                         Tiếp theo →
                       </button>
                     )}
-                    <button type="submit" className="button button-primary" disabled={creating}>
+                    <button
+                      type="submit"
+                      className="button button-primary"
+                      disabled={creating || (createAdminUserCheck.checked && !createAdminUserCheck.available)}
+                    >
                       <Icon name="check" size={16} />
                       {creating ? 'Đang khởi tạo...' : 'Tạo trường & Bàn giao'}
                     </button>
