@@ -18,6 +18,8 @@ const Tenant = require('../src/models/zone1_system/Tenant');
 const User = require('../src/models/zone1_system/User');
 const Classroom = require('../src/models/zone3_school/Classroom');
 const Student = require('../src/models/zone3_school/Student');
+const Notification = require('../src/models/zone1_system/Notification');
+const { formatChildLabel } = require('../src/utils/childNameFormatter');
 const { generateSchoolUserToken } = require('../src/saas/utils/saasJwt');
 
 let db;
@@ -107,10 +109,19 @@ describe('Wave 6 — Mobile UX, Picker Portrait Upload & Accurate Tuition Toast'
       { tenantId: tenant._id, name: 'QA-MGN1', ageGroup: '3-4', schoolYear: '2026-2027', status: 'active' },
       { tenantId: tenant._id, name: 'QA-MGL2', ageGroup: '5-6', schoolYear: '2026-2027', status: 'active' }
     ]);
-    await Student.create([
+    const students = await Student.create([
       { tenantId: tenant._id, studentCode: '26276101', fullName: 'Bé Lớp 1A', birthDate: new Date('2022-03-01'), gender: 'male', classroomId: activeClass._id, className: activeClass.name, status: 'enrolled' },
       { tenantId: tenant._id, studentCode: '26276102', fullName: 'Bé Lớp 1B', birthDate: new Date('2022-04-01'), gender: 'female', classroomId: activeClass._id, className: activeClass.name, status: 'enrolled' }
     ]);
+    await User.create({
+      tenantId: tenant._id,
+      username: 'ph_fin_w6',
+      passwordHash: 'Hash@123456',
+      role: 'parent',
+      status: 'active',
+      profile: { fullName: 'Bố Bé Lớp 1A' },
+      parentInfo: { studentIds: [students[0]._id] }
+    });
 
     const token = generateSchoolUserToken(accountant, tenant);
     const res = await request(app)
@@ -118,6 +129,7 @@ describe('Wave 6 — Mobile UX, Picker Portrait Upload & Accurate Tuition Toast'
       .set('Authorization', `Bearer ${token}`)
       .send({
         applyToAll: true,
+        notifyParents: true,
         period: '12-2026',
         tuitionBase: 2500000,
         mealFee: 1100000,
@@ -129,5 +141,12 @@ describe('Wave 6 — Mobile UX, Picker Portrait Upload & Accurate Tuition Toast'
 
     expect(res.status).toBe(201);
     expect(res.body.message).toContain('2 học sinh thuộc 1 lớp');
+
+    const parentNotif = await Notification.findOne({ tenantId: tenant._id }).lean();
+    expect(parentNotif).toBeTruthy();
+    expect(parentNotif.message).toContain('của bé Lớp 1A:');
+    expect(parentNotif.message).not.toMatch(/bé\s+Bé/i);
+    expect(formatChildLabel('Bé Nguyễn Minh An')).toBe('bé Nguyễn Minh An');
+    expect(formatChildLabel('Nguyễn Minh An', { capitalizePrefix: true })).toBe('Bé Nguyễn Minh An');
   });
 });

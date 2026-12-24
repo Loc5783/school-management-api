@@ -1,4 +1,5 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const ParentFeedback = require('../models/zone3_school/ParentFeedback');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -38,7 +39,7 @@ const createFeedback = async (req, res) => {
     try {
       const schoolManagers = await User.find({
         ...tenantFilter,
-        role: { $in: ['admin', 'principal'] },
+        role: 'principal',
         status: 'active'
       }).select('_id role').lean();
       if (schoolManagers.length > 0) {
@@ -46,10 +47,10 @@ const createFeedback = async (req, res) => {
           schoolManagers.map((mgr) => ({
             ...(tenantId ? { tenantId } : {}),
             recipientId: mgr._id,
-            title: `Phản hồi mới từ phụ huynh bé ${student.fullName}`,
+            title: `Phản hồi mới từ phụ huynh ${formatChildLabel(student.fullName)}`,
             message: `${subject.trim()}: ${message.trim().slice(0, 140)}`,
             type: 'info',
-            link: mgr.role === 'principal' ? '/parent-feedback' : '/parent-feedback',
+            link: '/parent-feedback',
             createdBy: req.user._id,
             metadata: { feedbackId: item._id, studentId: student._id }
           }))

@@ -71,7 +71,8 @@ const normalizeCampusCode = (rawCode, fallbackName = '') => {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 16);
+    .slice(0, 16)
+    .replace(/-+$/g, '');
   if (!slug) return 'CS-CHINH';
   return slug.length < 2 ? `CS-${slug}` : slug;
 };
@@ -410,7 +411,8 @@ const createCampus = async (req, res) => {
     if (!req.body?.code) {
       let suffix = 2;
       while (tenant.campuses.some((c) => String(c.code || '').toUpperCase() === code)) {
-        code = `${normalizeCampusCode('', name).slice(0, 16)}-${suffix}`;
+        const base = normalizeCampusCode('', name).slice(0, 13).replace(/-+$/g, '');
+        code = `${base}-${suffix}`;
         suffix += 1;
       }
     } else if (tenant.campuses.some((c) => String(c.code || '').toUpperCase() === code)) {

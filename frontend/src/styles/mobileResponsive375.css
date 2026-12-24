@@ -14,10 +14,10 @@ html body :is(.button, button) > svg {
   padding-bottom: 24px !important;
 }
 
-/* 3. Lưới Thao tác nhanh Bảo vệ tự động co giãn đều không chừa khoảng trắng bên phải (UI-10) */
+/* 3. Lưới Thao tác nhanh Bảo vệ tự động co giãn đều 7 nút trên 1 hàng ở 1440px (1052px container) không lẻ nút (UI-10) */
 html body .guard-quick-actions > div:last-child {
   display: grid !important;
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)) !important;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)) !important;
   gap: 10px !important;
 }
 
@@ -44,9 +44,13 @@ html body .akb-hub-pills {
     display: none !important;
   }
 
-  /* Vùng chạm tối thiểu >= 40px cho các nút điểm danh & chuyển chế độ xem trên điện thoại (UI-14) */
-  html body :is(.akb-hub-pill, .akb-view-btn, .akb-status-btn, .kx-ts-view-btn) {
+  /* Vùng chạm tối thiểu >= 40px cho các nút điểm danh, bộ chọn ngày & chuyển chế độ xem trên điện thoại (UI-14) */
+  html body :is(.akb-hub-pill, .akb-view-btn, .akb-status-btn, .akb-dots-btn, .kx-ts-view-btn, .kx-vi-picker-trigger, .kx-vi-picker-input-shell) {
     min-height: 40px !important;
+  }
+
+  html body .akb-dots-btn {
+    min-width: 40px !important;
   }
 
   html body .student-mobile-filter-toggle {

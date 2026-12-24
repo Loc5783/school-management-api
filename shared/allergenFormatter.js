@@ -102,6 +102,9 @@ const isStandardAllergenCode = (raw) =>
  * @param {unknown} rawText
  * @returns {Array<string>}
  */
+const NON_EGG_TRUNG_PHRASES_REGEX =
+  /\b(miền\s+trung|mien\s+trung|trung\s+bộ|trung\s+bo|trung\s+thu|trung\s+tâm|trung\s+tam|trung\s+bình|trung\s+binh|trung\s+hòa|trung\s+hoa|trung\s+quốc|trung\s+quoc|tập\s+trung|tap\s+trung|đặc\s+trưng|dac\s+trung)\b/gi;
+
 const resolveAllergenGroups = (rawText) => {
   const cleaned = cleanDeclarationString(rawText);
   if (!cleaned || isNegativeHealthValue(cleaned)) return [];
@@ -111,6 +114,8 @@ const resolveAllergenGroups = (rawText) => {
   if (lower === 'other' || lower === 'khác' || lower === 'khac') return [];
 
   const ascii = stripVietnameseDiacritics(lower);
+  const eggSafeLower = lower.replace(NON_EGG_TRUNG_PHRASES_REGEX, ' ');
+  const eggSafeAscii = stripVietnameseDiacritics(eggSafeLower);
   const matched = [];
 
   for (const code of ALLERGEN_CODES) {
@@ -118,8 +123,10 @@ const resolveAllergenGroups = (rawText) => {
     if (code === 'milk' && /sữa\s+(hạt|đậu|gạo|yến mạch|hạnh nhân|óc chó)/i.test(lower) && !/sữa\s+bò|lactose|dairy/i.test(lower)) {
       continue;
     }
+    const targetLower = code === 'egg' ? eggSafeLower : lower;
+    const targetAscii = code === 'egg' ? eggSafeAscii : ascii;
     const aliases = GROUP_ALIASES[code] || [];
-    if (aliases.some((alias) => lower === alias.toLowerCase() || hasWordMatch(lower, ascii, alias))) {
+    if (aliases.some((alias) => targetLower === alias.toLowerCase() || hasWordMatch(targetLower, targetAscii, alias))) {
       matched.push(code);
     }
   }

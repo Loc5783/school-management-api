@@ -1,26 +1,43 @@
 /**
  * @fileoverview Dòng học sinh ở chế độ xem "Danh sách" (`AttendanceListViewRow`) trên trang Điểm danh lớp.
- *
- * Khắc phục triệt để [BUG-02] & [BUG-16]:
- * 1. Hiển thị đầy đủ huy hiệu đỏ cảnh báo dị ứng (`summarizeAllergies`) giống hệt Bảng 3 cột.
- * 2. Hiển thị đầy đủ nút trả trẻ `Ra về` (kèm ngăn chọn người đón hợp lệ / `+ Người thân khác` & `Hoàn tác`)
- *    và khóa trả trẻ khi trẻ chưa được điểm danh có mặt (`P0-5`).
- * 3. Hiển thị trực tiếp thông báo lỗi kiểm tra SĐT / xác nhận phụ huynh ngay khi bấm hoặc nhập sai (`BUG-16`).
+ * Đảm bảo đồng nhất 100% cảnh báo dị ứng, trả trẻ `Ra về` và kiểm tra người đón với Bảng 3 cột (`[BUG-02]`, `[BUG-16]`).
  */
 
 import { useState } from 'react';
 import Icon from '../Icon';
 import AdHocPickerFields from '../pickup/AdHocPickerFields';
-import {
-  EMPTY_ADHOC_PICKER_DRAFT,
-  validateAdHocPickerDraft
-} from '../pickup/adHocPickerValidation';
+import { EMPTY_ADHOC_PICKER_DRAFT, validateAdHocPickerDraft } from '../pickup/adHocPickerValidation';
 import {
   MORNING_AND_LATE_NOTE_CHIPS,
+  formatChildLabel,
   formatClockHHhMM,
   formatClockInputHHMM,
   summarizeAllergies
 } from '../../utils/attendanceKanbanHelpers';
+
+const HISTORY_BTN_STYLE = {
+  border: '1px solid #D9CEB4',
+  background: '#FFFDF6',
+  color: '#237B3D',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  padding: '2px 9px',
+  cursor: 'pointer'
+};
+
+const LATE_BOX_STYLE = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  flexWrap: 'wrap',
+  marginBottom: 5,
+  padding: '4px 8px',
+  borderRadius: 8,
+  background: '#FFFBEB',
+  border: '1px solid #FCD34D',
+  fontSize: 12
+};
 
 /**
  * Hiển thị 1 dòng học sinh trong chế độ Danh sách (`viewMode === 'list'`) với đầy đủ cảnh báo dị ứng và đón trả.
@@ -49,13 +66,8 @@ export default function AttendanceListViewRow({
   const isDeparted = Boolean(rosterItem?.departed || record.checkOutTime);
   const checkOutClock = formatClockHHhMM(rosterItem?.departedAt || record.checkOutTime);
   const departedPicker = rosterItem?.departedPickerName || record.pickerName || '';
-
   const methodBadge =
-    record.attendanceMethod === 'card'
-      ? 'Thẻ từ'
-      : record.attendanceMethod === 'face'
-        ? 'Máy chấm công'
-        : '';
+    record.attendanceMethod === 'card' ? 'Thẻ từ' : record.attendanceMethod === 'face' ? 'Máy chấm công' : '';
 
   const pickerCandidates =
     Array.isArray(rosterItem?.pickerOptions) && rosterItem.pickerOptions.length > 0
@@ -103,21 +115,7 @@ export default function AttendanceListViewRow({
           {student.nickname && (
             <span style={{ fontSize: 12, fontWeight: 700, color: '#1B6B32' }}>({student.nickname})</span>
           )}
-          <button
-            type="button"
-            onClick={() => onOpenHistory?.(student)}
-            style={{
-              border: '1px solid #D9CEB4',
-              background: '#FFFDF6',
-              color: '#237B3D',
-              borderRadius: 999,
-              fontSize: 11.5,
-              fontWeight: 700,
-              padding: '2px 9px',
-              cursor: 'pointer'
-            }}
-            title="Xem lịch sử điểm danh của bé"
-          >
+          <button type="button" onClick={() => onOpenHistory?.(student)} style={HISTORY_BTN_STYLE} title="Xem lịch sử điểm danh của bé">
             Lịch sử
           </button>
         </div>
@@ -129,9 +127,7 @@ export default function AttendanceListViewRow({
         )}
 
         <small style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
-          <span>
-            {student.gender === 'female' ? 'Nữ' : 'Nam'} · {student.studentCode}
-          </span>
+          <span>{student.gender === 'female' ? 'Nữ' : 'Nam'} · {student.studentCode}</span>
           {(methodBadge || checkInClock || checkOutClock || departedPicker) && (
             <span
               style={{
@@ -186,16 +182,7 @@ export default function AttendanceListViewRow({
                   <button
                     type="button"
                     onClick={() => onUndoCheckout?.(student, rosterItem)}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: '#B45309',
-                      fontWeight: 700,
-                      fontSize: 11.5,
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      padding: 0
-                    }}
+                    style={{ border: 'none', background: 'transparent', color: '#B45309', fontWeight: 700, fontSize: 11.5, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
                   >
                     Hoàn tác
                   </button>
@@ -222,7 +209,7 @@ export default function AttendanceListViewRow({
       <div className="student-row-note-col">
         {handoverOpen && !isDeparted && isPresentAtSchool && (
           <div className="akb-handover-drawer" style={{ marginBottom: 8 }}>
-            <strong style={{ fontSize: 12, color: '#1B6B32' }}>Chọn người đón bé {student.fullName}:</strong>
+            <strong style={{ fontSize: 12, color: '#1B6B32' }}>Chọn người đón {formatChildLabel(student.fullName)}:</strong>
             <div className="akb-picker-chips">
               {pickerCandidates.map((cand) => (
                 <button
@@ -263,9 +250,7 @@ export default function AttendanceListViewRow({
               </>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-              <button type="button" className="akb-picker-chip" onClick={() => setHandoverOpen(false)}>
-                Đóng
-              </button>
+              <button type="button" className="akb-picker-chip" onClick={() => setHandoverOpen(false)}>Đóng</button>
               <button type="button" className="akb-picker-chip selected" disabled={busy} onClick={() => void submitHandover()}>
                 ✓ Xác nhận trả trẻ
               </button>
@@ -274,20 +259,7 @@ export default function AttendanceListViewRow({
         )}
 
         {currentStatus === 'late' && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-              marginBottom: 5,
-              padding: '4px 8px',
-              borderRadius: 8,
-              background: '#FFFBEB',
-              border: '1px solid #FCD34D',
-              fontSize: 12
-            }}
-          >
+          <div style={LATE_BOX_STYLE}>
             <strong style={{ color: '#92400E' }}>Đi muộn · Giờ đến:</strong>
             <input
               type="time"
@@ -297,15 +269,7 @@ export default function AttendanceListViewRow({
                 const iso = onBuildVietnamCheckInIso?.(attendDate, e.target.value);
                 if (iso) onUpdateRecord?.(student._id, { checkInTime: iso });
               }}
-              style={{
-                padding: '2px 6px',
-                borderRadius: 6,
-                border: '1px solid #D97706',
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#92400E',
-                background: '#FFFFFF'
-              }}
+              style={{ padding: '2px 6px', borderRadius: 6, border: '1px solid #D97706', fontSize: 12, fontWeight: 700, color: '#92400E', background: '#FFFFFF' }}
             />
           </div>
         )}

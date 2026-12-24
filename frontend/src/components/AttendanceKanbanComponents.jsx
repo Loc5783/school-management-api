@@ -13,6 +13,7 @@ import {
 } from './pickup/adHocPickerValidation';
 import {
   MORNING_AND_LATE_NOTE_CHIPS,
+  formatChildLabel,
   formatClockHHhMM,
   formatClockInputHHMM,
   summarizeAllergies
@@ -500,7 +501,7 @@ export function PresentStudentCard({
 
       {handoverOpen && !isDeparted && (
         <div className="akb-handover-drawer">
-          <strong style={{ fontSize: 12, color: '#1B6B32' }}>Chọn người đón bé {student.fullName}:</strong>
+          <strong style={{ fontSize: 12, color: '#1B6B32' }}>Chọn người đón {formatChildLabel(student.fullName)}:</strong>
           <div className="akb-picker-chips">
             {pickerCandidates.map((cand) => (
               <button

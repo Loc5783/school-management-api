@@ -1167,11 +1167,46 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   ))}
                 </select>
               </label>
-              <label>
-                Giờ dự kiến (24 giờ)
-                <input type="time" lang="vi" step="60" value={form.expectedPickupTime} onChange={(event) => setForm({ ...form, expectedPickupTime: event.target.value })} />
-                <small>Ví dụ: 17:00 (tùy chọn).</small>
-              </label>
+              <div>
+                <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: '#2B3A2F', marginBottom: 6 }}>
+                  Giờ dự kiến (24 giờ)
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: 6, alignItems: 'center' }}>
+                  <select
+                    aria-label="Giờ đón dự kiến (06–20 giờ)"
+                    value={form.expectedPickupTime ? String(form.expectedPickupTime).split(':')[0] || '' : ''}
+                    onChange={(event) => {
+                      const nextHour = event.target.value;
+                      if (!nextHour) {
+                        setForm({ ...form, expectedPickupTime: '' });
+                        return;
+                      }
+                      const curMin = form.expectedPickupTime ? String(form.expectedPickupTime).split(':')[1] || '00' : '00';
+                      setForm({ ...form, expectedPickupTime: `${nextHour}:${curMin}` });
+                    }}
+                  >
+                    <option value="">-- Giờ --</option>
+                    {['06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'].map((hh) => (
+                      <option key={hh} value={hh}>{hh} giờ</option>
+                    ))}
+                  </select>
+                  <strong style={{ color: '#4B5E51' }}>:</strong>
+                  <select
+                    aria-label="Phút đón dự kiến"
+                    disabled={!form.expectedPickupTime}
+                    value={form.expectedPickupTime ? String(form.expectedPickupTime).split(':')[1] || '00' : '00'}
+                    onChange={(event) => {
+                      const curHour = String(form.expectedPickupTime || '16:00').split(':')[0] || '16';
+                      setForm({ ...form, expectedPickupTime: `${curHour}:${event.target.value}` });
+                    }}
+                  >
+                    {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map((mm) => (
+                      <option key={mm} value={mm}>{mm} phút</option>
+                    ))}
+                  </select>
+                </div>
+                <small style={{ display: 'block', marginTop: 4, color: '#5A6D60', fontSize: 12 }}>Ví dụ: 16 giờ : 30 phút hoặc 17 giờ : 00 phút (tùy chọn).</small>
+              </div>
               <label>Ngày đón<input value={dateText(pickupDate)} readOnly /></label>
               <label className="form-wide">Ghi chú cho giáo viên &amp; bảo vệ<textarea value={form.note} maxLength="500" onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: Hôm nay Ông ngoại đón bé lúc 16h30." /></label>
               <div className="form-actions form-wide">

@@ -507,11 +507,11 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
             </div>
           ) : (
             <>
-              {/* Khung quy tắc chuẩn Mã ID Học sinh dạng số nguyên Int32 tương thích Hikvision & mọi máy chấm công */}
+              {/* Khung quy tắc Mã số Học sinh tự động tương thích Hikvision & mọi máy chấm công */}
               <div className="excel-id-rule-banner">
                 <div>
                   <div className="excel-id-rule-formula">
-                    <span>Chuẩn Mã ID Học sinh (Int32):</span>
+                    <span>Quy tắc Mã số Học sinh tự động:</span>
                     <span className="excel-id-code-pill">{yearCodeMeta.prefix}</span>
                     <span>(Niên khóa {yearCodeMeta.schoolYearLabel}) +</span>
                     <span className="excel-id-code-pill">0001</span>

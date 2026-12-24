@@ -1,4 +1,5 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const mongoose = require('mongoose');
 const { publishCampusRealtimeEvent } = require('../services/realtimeCampusEventHubService');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
@@ -532,7 +533,7 @@ const createAttendance = async (req, res) => {
                 classroomId: student.classroomId,
                 className: classroom.name,
                 dateKey: workDate,
-                changeSummary: `bổ sung điểm danh có mặt cho bé ${student.fullName}`,
+                changeSummary: `bổ sung điểm danh có mặt cho ${formatChildLabel(student.fullName)}`,
                 actorUser: req.user,
                 tenantFilter,
                 tenantId: tenantContext.tenantId || null
@@ -711,7 +712,7 @@ const createBulkAttendance = async (req, res) => {
             } else if (upsertExisting) {
                 if (['absent', 'absent_permission'].includes(rowStatus) && confirmedPickupStudentIds.has(sid)) {
                     return res.status(409).json({
-                        message: `Bé ${student.fullName} đã được bàn giao trả trẻ trong ngày nên không thể chuyển sang trạng thái vắng mặt.`
+                        message: `${formatChildLabel(student.fullName, { capitalizePrefix: true })} đã được bàn giao trả trẻ trong ngày nên không thể chuyển sang trạng thái vắng mặt.`
                     });
                 }
                 const setPayload = {
@@ -1022,7 +1023,7 @@ const updateAttendance = async (req, res) => {
                     classroomId: record.classroomId,
                     className: record.className || '',
                     dateKey,
-                    changeSummary: `hoàn tác điểm danh có mặt của bé ${record.studentName}`,
+                    changeSummary: `hoàn tác điểm danh có mặt của ${formatChildLabel(record.studentName)}`,
                     actorUser: req.user,
                     tenantFilter,
                     tenantId: tenantContext.tenantId || null
@@ -1114,7 +1115,7 @@ const updateAttendance = async (req, res) => {
                     classroomId: updatedRecord.classroomId,
                     className: updatedRecord.className || '',
                     dateKey,
-                    changeSummary: `chuyển bé ${updatedRecord.studentName} sang ${statusVi}`,
+                    changeSummary: `chuyển ${formatChildLabel(updatedRecord.studentName)} sang ${statusVi}`,
                     actorUser: req.user,
                     tenantFilter,
                     tenantId: tenantContext.tenantId || null
@@ -1184,7 +1185,7 @@ const deleteAttendance = async (req, res) => {
                 classroomId: current.classroomId,
                 className: current.className || '',
                 dateKey,
-                changeSummary: `xóa bản ghi có mặt của bé ${current.studentName}`,
+                changeSummary: `xóa bản ghi có mặt của ${formatChildLabel(current.studentName)}`,
                 actorUser: req.user,
                 tenantFilter,
                 tenantId: tenantContext.tenantId || null
@@ -1352,7 +1353,7 @@ const createLeaveRequest = async (req, res) => {
                         ...(notifTenantId ? { tenantId: notifTenantId } : {}),
                         recipientId: recipient._id,
                         title: `Đơn xin nghỉ mới: ${student.fullName}`,
-                        message: `Phụ huynh xin nghỉ cho bé ${student.fullName} (${dateRangeText}): ${reason.trim().slice(0, 120)}`,
+                        message: `Phụ huynh xin nghỉ cho ${formatChildLabel(student.fullName)} (${dateRangeText}): ${reason.trim().slice(0, 120)}`,
                         type: 'leave_request',
                         link: '/attendance/leave-requests',
                         createdBy: req.user._id,
@@ -1687,7 +1688,7 @@ const reviewLeaveRequest = async (req, res) => {
                 ...(notifTenantId ? { tenantId: notifTenantId } : {}),
                 recipientId: tid,
                 title: `${parentTitle}: ${reviewed.studentName}`,
-                message: `${reviewed.reviewerName || 'Nhà trường'} đã ${decision === 'approved' ? 'phê duyệt' : 'từ chối'} đơn xin nghỉ của bé ${reviewed.studentName} (${formatWorkDateVi(reviewed.startDate)} – ${formatWorkDateVi(reviewed.endDate)}).`,
+                message: `${reviewed.reviewerName || 'Nhà trường'} đã ${decision === 'approved' ? 'phê duyệt' : 'từ chối'} đơn xin nghỉ của ${formatChildLabel(reviewed.studentName)} (${formatWorkDateVi(reviewed.startDate)} – ${formatWorkDateVi(reviewed.endDate)}).`,
                 type: 'leave_request',
                 link: '/attendance/leave-requests',
                 createdBy: req.user._id,
@@ -1706,7 +1707,7 @@ const reviewLeaveRequest = async (req, res) => {
                     classroomId: reviewed.classroomId,
                     className: reviewed.className || '',
                     dateKey: todayKey,
-                    changeSummary: `duyệt đơn nghỉ phép cho bé ${reviewed.studentName}`,
+                    changeSummary: `duyệt đơn nghỉ phép cho ${formatChildLabel(reviewed.studentName)}`,
                     actorUser: req.user,
                     tenantFilter,
                     tenantId: notifTenantId || null
@@ -1940,7 +1941,7 @@ const cancelLeaveRequest = async (req, res) => {
                     ...(notifTenantId ? { tenantId: notifTenantId } : {}),
                     recipientId: pid,
                     title: `Đã hủy đơn xin nghỉ: ${request.studentName}`,
-                    message: `Đơn xin nghỉ của bé ${request.studentName} (${rangeVi}) đã được hủy thành công.`,
+                    message: `Đơn xin nghỉ của ${formatChildLabel(request.studentName)} (${rangeVi}) đã được hủy thành công.`,
                     type: 'attendance',
                     link: '/parent-portal',
                     createdBy: req.user._id,
@@ -1950,7 +1951,7 @@ const cancelLeaveRequest = async (req, res) => {
                     ...(notifTenantId ? { tenantId: notifTenantId } : {}),
                     recipientId: tid,
                     title: `Phụ huynh hủy đơn xin nghỉ: ${request.studentName}`,
-                    message: `${actorLabel} đã hủy đơn xin nghỉ phép của bé ${request.studentName} (${rangeVi}).`,
+                    message: `${actorLabel} đã hủy đơn xin nghỉ phép của ${formatChildLabel(request.studentName)} (${rangeVi}).`,
                     type: 'leave_request',
                     link: '/attendance/leave-requests',
                     createdBy: req.user._id,
@@ -1966,7 +1967,7 @@ const cancelLeaveRequest = async (req, res) => {
 
         return res.json({
             success: true,
-            message: `Đã hủy đơn xin nghỉ của bé ${request.studentName}`,
+            message: `Đã hủy đơn xin nghỉ của ${formatChildLabel(request.studentName)}`,
             data: request
         });
     } catch (err) {

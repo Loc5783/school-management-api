@@ -53,6 +53,7 @@ export default function AttendanceClassList() {
 
   useEffect(() => {
     let active = true;
+    let redirected = false;
     const searchParams = new URLSearchParams(location.search);
     const forceShowList = searchParams.get('list') === '1';
 
@@ -67,8 +68,9 @@ export default function AttendanceClassList() {
         if (campusesRes?.data?.data?.campuses) {
           setSchoolCampuses(campusesRes.data.data.campuses);
         }
-        // Nếu Giáo viên chủ nhiệm thường chỉ phụ trách đúng 1 lớp (không phải Tổng phụ trách), tự mở thẳng Bảng 3 cột lớp đó
+        // Nếu Giáo viên phụ trách đúng 1 lớp (GVCN hoặc GV phụ lớp, không phải Tổng phụ trách), mở thẳng Bảng điểm danh lớp đó và giữ skeleton đến khi chuyển trang xong
         if (role === 'teacher' && !isSupervisor && list.length === 1 && list[0]?._id && !forceShowList) {
+          redirected = true;
           const qs = selectedDate && selectedDate !== todayStr ? `?date=${selectedDate}` : '';
           navigate(`/attendance/class/${list[0]._id}${qs}`, { replace: true });
           return;
@@ -89,7 +91,7 @@ export default function AttendanceClassList() {
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !redirected) setLoading(false);
       });
 
     return () => {

@@ -1,4 +1,5 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const Payment = require('../models/zone4_finance/Payment');
@@ -503,7 +504,7 @@ const dispatchTuitionPeriodNotifications = async ({
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: parent._id,
                 title: `Thông báo học phí kỳ ${period}`,
-                message: `Nhà trường gửi phiếu báo học phí kỳ ${period} của bé ${inv.studentName}: Cần đóng ${remaining.toLocaleString('vi-VN')}đ${hasMealCredit ? ' (đã đối soát khấu trừ tiền ăn kỳ trước)' : ''}${dueStr ? `, hạn nộp ${dueStr}` : ''}.`,
+                message: `Nhà trường gửi phiếu báo học phí kỳ ${period} của ${formatChildLabel(inv.studentName)}: Cần đóng ${remaining.toLocaleString('vi-VN')}đ${hasMealCredit ? ' (đã đối soát khấu trừ tiền ăn kỳ trước)' : ''}${dueStr ? `, hạn nộp ${dueStr}` : ''}.`,
                 type: 'finance',
                 link: '/parent-portal?tab=finance',
                 createdBy: actorUser?._id,

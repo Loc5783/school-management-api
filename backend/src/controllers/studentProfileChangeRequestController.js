@@ -1,4 +1,5 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const User = require('../models/zone1_system/User');
@@ -187,8 +188,8 @@ const createRequest = async (req, res) => {
           reviewers.map((reviewer) => ({
             ...(tenantId ? { tenantId } : {}),
             recipientId: reviewer._id,
-            title: `Yêu cầu cập nhật hồ sơ bé ${student.fullName}`,
-            message: `Phụ huynh (${request.requesterName}) vừa gửi yêu cầu cập nhật thông tin hồ sơ của bé ${student.fullName}${student.className ? ` (${student.className})` : ''}.`,
+            title: `Yêu cầu cập nhật hồ sơ ${formatChildLabel(student.fullName)}`,
+            message: `Phụ huynh (${request.requesterName}) vừa gửi yêu cầu cập nhật thông tin hồ sơ của ${formatChildLabel(student.fullName)}${student.className ? ` (${student.className})` : ''}.`,
             type: 'info',
             link: '/students',
             createdBy: req.user._id,
@@ -421,7 +422,7 @@ const reviewRequest = async (req, res) => {
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: uid,
                 title: `Cập nhật dị ứng / chế độ ăn: ${request.studentName}`,
-                message: `Hồ sơ dinh dưỡng/sức khỏe của bé ${request.studentName}${request.className ? ` (${request.className})` : ''} vừa được phê duyệt cập nhật. Vui lòng kiểm tra trước giờ ăn.`,
+                message: `Hồ sơ dinh dưỡng/sức khỏe của ${formatChildLabel(request.studentName)}${request.className ? ` (${request.className})` : ''} vừa được phê duyệt cập nhật. Vui lòng kiểm tra trước giờ ăn.`,
                 type: 'warning',
                 link: isChef ? '/nutrition' : '/students',
                 createdBy: req.user._id,
@@ -458,7 +459,7 @@ const reviewRequest = async (req, res) => {
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: uid,
                 title: `Cập nhật người đón ủy quyền: ${request.studentName}`,
-                message: `Danh sách người đón được ủy quyền của bé ${request.studentName}${request.className ? ` (${request.className})` : ''} vừa được nhà trường phê duyệt cập nhật.`,
+                message: `Danh sách người đón được ủy quyền của ${formatChildLabel(request.studentName)}${request.className ? ` (${request.className})` : ''} vừa được nhà trường phê duyệt cập nhật.`,
                 type: 'info',
                 link: '/pickups',
                 createdBy: req.user._id,

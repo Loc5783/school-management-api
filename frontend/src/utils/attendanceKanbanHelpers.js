@@ -3,12 +3,15 @@
  * Tách riêng khỏi file React Component để đảm bảo chuẩn Fast Refresh (only-export-components).
  */
 
+import sharedChildNameFormatter from '../../../shared/childNameFormatter.js';
 import {
   hasRealDietaryRestriction
 } from './healthDeclarationNormalizer';
 import {
   formatStudentAllergyLabels
 } from './allergenFormatter';
+
+export const { formatChildLabel } = sharedChildNameFormatter;
 
 export const QUICK_HEALTH_CHIPS = [
   'Sốt nhẹ',

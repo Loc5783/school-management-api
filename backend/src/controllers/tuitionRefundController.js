@@ -1,4 +1,5 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const InvoiceAdjustment = require('../models/zone4_finance/InvoiceAdjustment');
@@ -277,8 +278,8 @@ const reviewRefundRequest = async (req, res) => {
                     link: '/parent-portal?tab=finance',
                     title: decision === 'approved' ? 'Nhà trường đã duyệt hoàn học phí' : 'Thông báo kết quả xét duyệt hoàn học phí',
                     message: decision === 'approved'
-                        ? `Nhà trường đã phê duyệt khoản hoàn học phí ${amountText} của bé ${invoiceMeta?.studentName || ''}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''}. Bộ phận Kế toán sẽ thực hiện chi hoàn và cập nhật biên lai.`
-                        : `Đề nghị hoàn học phí ${amountText} của bé ${invoiceMeta?.studentName || ''}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''} chưa được phê duyệt.${updated.reviewNote ? ` Ghi chú: ${updated.reviewNote}` : ''}`,
+                        ? `Nhà trường đã phê duyệt khoản hoàn học phí ${amountText} của ${formatChildLabel(invoiceMeta?.studentName)}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''}. Bộ phận Kế toán sẽ thực hiện chi hoàn và cập nhật biên lai.`
+                        : `Đề nghị hoàn học phí ${amountText} của ${formatChildLabel(invoiceMeta?.studentName)}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''} chưa được phê duyệt.${updated.reviewNote ? ` Ghi chú: ${updated.reviewNote}` : ''}`,
                     metadata: { refundRequestId: updated._id, invoiceId: updated.invoiceId, decision }
                 });
             }

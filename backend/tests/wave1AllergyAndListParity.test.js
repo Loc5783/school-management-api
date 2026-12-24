@@ -26,6 +26,20 @@ describe('Wave 1 (P0 Safety): Allergen Deduplication, Raw Verbatim Preservation 
     expect(extractDishAllergenCodes(pasteurizedMilk)).toEqual(['milk']);
     expect(extractDishAllergenCodes(uhtMilk)).toEqual(['milk']);
     expect(resolveAllergenGroups('Sữa tươi thanh trùng 100%')).toEqual(['milk']);
+
+    const centralRegionSweetSoup = {
+      code: 'HN_MT_09',
+      name: 'Chè bắp non Cẩm Nam nước cốt dừa dịu (Miền Trung)',
+      ingredients: [{ name: 'Bắp nếp non' }, { name: 'Nước cốt dừa' }]
+    };
+    const centralRegionPumpkin = {
+      code: 'HN_MT_14',
+      name: 'Bí đỏ hồ lô hầm đậu phộng xay mịn miền Trung',
+      ingredients: [{ name: 'Bí đỏ hồ lô' }, { name: 'Đậu phộng' }]
+    };
+    expect(extractDishAllergenCodes(centralRegionSweetSoup)).toEqual([]);
+    expect(extractDishAllergenCodes(centralRegionPumpkin)).toEqual(['peanut']);
+    expect(resolveAllergenGroups('di ung trung')).toEqual(['egg']);
   });
 
   test('BUG-12 regression: Các món thực sự có trứng gà / trứng cút vẫn được nhận diện đầy đủ mã "egg"', () => {

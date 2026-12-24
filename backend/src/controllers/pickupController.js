@@ -11,6 +11,7 @@
 
 const mongoose = require('mongoose');
 const crypto = require('crypto');
+const { formatChildLabel } = require('../utils/childNameFormatter');
 const PickupRecord = require('../models/zone3_school/PickupRecord');
 const { publishCampusRealtimeEvent } = require('../services/realtimeCampusEventHubService');
 const Student = require('../models/zone3_school/Student');
@@ -1023,7 +1024,7 @@ const directHandover = async (req, res) => {
             ...(tenantId ? { tenantId } : {}),
             recipientId: parentUser._id,
             title: `Đã đón bé: ${student.fullName}`,
-            message: `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''} đã đón bé ${student.fullName} lúc ${timeStr}.`,
+            message: `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''} đã đón ${formatChildLabel(student.fullName)} lúc ${timeStr}.`,
             type: 'attendance',
             link: '/pickups',
             createdBy: req.user._id,
@@ -1045,7 +1046,7 @@ const directHandover = async (req, res) => {
           category: 'KITCHEN_SERVING_SYNC',
           tone: 'info',
           title: 'Giảm suất ăn xế chiều',
-          message: `Bé ${handoverRecord.studentName} được đón về sớm và cắt suất ăn xế chiều.`
+          message: `${formatChildLabel(handoverRecord.studentName, { capitalizePrefix: true })} được đón về sớm và cắt suất ăn xế chiều.`
         });
       }
       const chefs = await User.find({ ...outerTenantFilter, role: 'chef', status: 'active' }).select('_id').lean();
@@ -1055,7 +1056,7 @@ const directHandover = async (req, res) => {
             ...(outerTenantId ? { tenantId: outerTenantId } : {}),
             recipientId: c._id,
             title: `Cắt suất xế chiều (Đón trẻ về sớm): ${handoverRecord.className || 'Lớp học'}`,
-            message: `Bé ${handoverRecord.studentName} (${handoverRecord.className || 'Lớp'}) đã về sớm và giáo viên tích cắt suất ăn xế chiều hôm nay.`,
+            message: `${formatChildLabel(handoverRecord.studentName, { capitalizePrefix: true })} (${handoverRecord.className || 'Lớp'}) đã về sớm và giáo viên tích cắt suất ăn xế chiều hôm nay.`,
             type: 'info',
             link: '/kitchen',
             createdBy: req.user._id
@@ -1066,7 +1067,7 @@ const directHandover = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: `Đã xác nhận trả bé ${handoverRecord.studentName} cho ${handoverRecord.picker.fullName}`,
+      message: `Đã xác nhận trả ${formatChildLabel(handoverRecord.studentName)} cho ${handoverRecord.picker.fullName}`,
       data: handoverRecord
     });
   } catch (error) {
@@ -1428,7 +1429,7 @@ const undoHandover = async (req, res) => {
             ...(tenantId ? { tenantId } : {}),
             recipientId: parentUser._id,
             title: `Đính chính trạng thái đón bé: ${record.studentName}`,
-            message: `Nhà trường vừa hoàn tác thao tác xác nhận trả trẻ nhầm của bé ${record.studentName}. Bé hiện vẫn đang ở lớp an toàn.`,
+            message: `Nhà trường vừa hoàn tác thao tác xác nhận trả trẻ nhầm của ${formatChildLabel(record.studentName)}. Bé hiện vẫn đang ở lớp an toàn.`,
             type: 'warning',
             link: '/pickups',
             createdBy: req.user._id,
@@ -1443,7 +1444,7 @@ const undoHandover = async (req, res) => {
 
     return res.json({
       success: true,
-      message: `Đã hoàn tác bàn giao của bé ${reverted.studentName}. Bạn có thể chọn lại người đón chính xác.`,
+      message: `Đã hoàn tác bàn giao của ${formatChildLabel(reverted.studentName)}. Bạn có thể chọn lại người đón chính xác.`,
       data: reverted
     });
   } catch (error) {

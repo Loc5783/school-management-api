@@ -183,6 +183,7 @@ export default function AssetManagement() {
     active: assets.filter((item) => item.status === 'active').length,
     maintenance: assets.filter((item) => item.status === 'maintenance' || item.status === 'broken').length,
     pending: requests.filter((item) => item.status === 'pending' || item.status === 'approved_l1').length,
+    actionableRequests: requests.filter((item) => ['pending', 'approved_l1', 'approved_l2'].includes(item.status)).length,
     totalValue: assets.filter((item) => item.status !== 'liquidated').reduce((sum, item) => sum + Number(item.originalCost || 0), 0),
     locations: new Set(assets.map((item) => item.location).filter(Boolean)).size
   }), [assets, requests]);
@@ -492,7 +493,7 @@ export default function AssetManagement() {
   const tabs = canViewOrders
     ? [
         ['assets', 'Tài sản & thiết bị', 'classes', assets.length],
-        ['requests', 'Đề xuất mua sắm', 'grid', summary.pending],
+        ['requests', 'Đề xuất mua sắm', 'grid', summary.actionableRequests],
         ['orders', 'Đơn đặt hàng', 'money', orders.length]
       ]
     : isVicePrincipalUser
