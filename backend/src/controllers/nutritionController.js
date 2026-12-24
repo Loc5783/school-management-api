@@ -347,8 +347,27 @@ const assertMenuCampusWriteAccess = async (req, menu) => {
     return assertCampusWriteAccess(req, '');
 };
 
-const serializeMenuForParent = (menu) => {
+const serializeMenuForParent = (menu, parentUser = null) => {
     const raw = typeof menu.toObject === 'function' ? menu.toObject() : menu;
+    const linkedStudentIdSet = parentUser
+        ? new Set(getLinkedStudentIds(parentUser).map(String))
+        : new Set();
+    const myChildAllergyTrays = linkedStudentIdSet.size > 0 && Array.isArray(raw.allergyWarnings)
+        ? raw.allergyWarnings
+            .filter((w) => w?.studentId && linkedStudentIdSet.has(String(w.studentId)))
+            .map((w) => ({
+                studentId: w.studentId,
+                dayOfWeek: w.dayOfWeek || '',
+                mealType: w.mealType || '',
+                dishId: w.dishId || null,
+                dishName: w.dishName || '',
+                allergenCode: w.allergenCode || '',
+                allergenMatched: w.allergenMatched || '',
+                replacementDishId: w.replacementDishId || null,
+                replacementDishName: w.replacementDishName || '',
+                resolutionMode: w.resolutionMode || ''
+            }))
+        : [];
     const {
         allergyWarnings,
         medicalNotes,
@@ -361,7 +380,10 @@ const serializeMenuForParent = (menu) => {
         createdByName,
         ...safeMenu
     } = raw;
-    return safeMenu;
+    return {
+        ...safeMenu,
+        myChildAllergyTrays
+    };
 };
 
 const getActorName = (user) => user?.profile?.fullName || user?.username || 'Người dùng';
@@ -677,7 +699,9 @@ const getMenus = async (req, res) => {
             return { ...m, activeMealCancellations };
         });
 
-        const data = req.user.role === 'parent' ? hydratedMenus.map(serializeMenuForParent) : hydratedMenus;
+        const data = req.user.role === 'parent'
+            ? hydratedMenus.map((m) => serializeMenuForParent(m, req.user))
+            : hydratedMenus;
         const scheduleReminders =
             req.user.role === 'parent'
                 ? []
@@ -725,7 +749,7 @@ const getMenuById = async (req, res) => {
         }
 
         const hydrated = { ...menu, activeMealCancellations };
-        res.json({ success: true, data: req.user.role === 'parent' ? serializeMenuForParent(hydrated) : hydrated });
+        res.json({ success: true, data: req.user.role === 'parent' ? serializeMenuForParent(hydrated, req.user) : hydrated });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Lỗi server khi lấy chi tiết thực đơn' });
     }

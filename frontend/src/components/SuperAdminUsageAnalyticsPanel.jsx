@@ -97,6 +97,7 @@ export default function SuperAdminUsageAnalyticsPanel({
   saasPricing = null,
   roleDistribution = [],
   schools = [],
+  includeDemoSchools = false,
   onOpenReport,
   onOpenConfig,
   onOpenAccounts,
@@ -127,7 +128,7 @@ export default function SuperAdminUsageAnalyticsPanel({
   const loadGrowth = useCallback(async (targetRange) => {
     setLoadingGrowth(true);
     try {
-      const res = await getSuperAdminGrowthReport(targetRange);
+      const res = await getSuperAdminGrowthReport(targetRange, includeDemoSchools);
       const payload = res.data?.data || {};
       setGrowthData({
         timeline: payload.timeline || [],
@@ -138,7 +139,7 @@ export default function SuperAdminUsageAnalyticsPanel({
     } finally {
       setLoadingGrowth(false);
     }
-  }, []);
+  }, [includeDemoSchools]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

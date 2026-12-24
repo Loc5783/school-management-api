@@ -668,7 +668,8 @@ const searchSchoolsLookupHandler = async (req, res) => {
 const getPlatformGrowthReportHandler = async (req, res) => {
   try {
     const range = String(req.query?.range || '12m').trim();
-    const data = await getPlatformGrowthAnalytics({ range });
+    const includeDemo = req.query?.includeDemo === 'true' || req.query?.includeDemo === '1';
+    const data = await getPlatformGrowthAnalytics({ range, includeDemo });
     return res.json({
       success: true,
       data

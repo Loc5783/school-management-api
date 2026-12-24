@@ -1177,7 +1177,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       { $match: { tenantId: { $ne: null } } },
       {
         $group: {
-          _id: '$role',
+          _id: { tenantId: '$tenantId', role: '$role' },
           total: { $sum: 1 },
           active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } }
         }
@@ -1610,10 +1610,13 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
         acc.totalSchools += 1;
         if (item.isDemoTenant) acc.demoSchools += 1;
         const isContractActive = item.status === 'active' && !item.isExpired && !item.isDemoTenant;
-        if (isContractActive) acc.activeSchools += 1;
-        else if (item.isExpired && !item.isDemoTenant) acc.expiredSchools += 1;
-        else if (item.status === 'suspended') acc.suspendedSchools += 1;
-        if (item.isExpiringSoon && !item.isDemoTenant) acc.expiringSoonSchools += 1;
+        if (item.status === 'suspended') acc.suspendedSchools += 1;
+        else if (item.status === 'terminated') acc.terminatedSchools += 1;
+        else if (item.isExpired) acc.expiredSchools += 1;
+        else if (item.status === 'active') acc.activeSchools += 1;
+        if (item.status === 'active' && !item.isExpired && item.isExpiringSoon) {
+          acc.expiringSoonSchools += 1;
+        }
         if (item.subscriptionPlan === 'trial' && !item.isDemoTenant) acc.trialSchools += 1;
         else if (isContractActive) acc.paidSchools += 1;
         acc.totalCampuses += item.campusCount;
@@ -1654,6 +1657,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
         expiredSchools: 0,
         expiringSoonSchools: 0,
         suspendedSchools: 0,
+        terminatedSchools: 0,
         trialSchools: 0,
         paidSchools: 0,
         totalCampuses: 0,
@@ -1759,16 +1763,30 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     { role: 'guard', label: 'Nhân viên & Bảo vệ cổng' },
     { role: 'parent', label: 'Phụ huynh học sinh' }
   ];
-  const roleRawMap = new Map(roleDistRaw.map((r) => [String(r._id), r]));
-  const roleDistribution = ROLE_CATALOG.map((rc) => {
-    const found = roleRawMap.get(rc.role) || { total: 0, active: 0 };
-    return {
-      role: rc.role,
-      label: rc.label,
-      total: found.total || 0,
-      active: found.active || 0
-    };
-  });
+  const buildRoleDistributionForSchoolSet = (schoolSet) => {
+    const allowedTenantIds = new Set(schoolSet.map((s) => String(s._id)));
+    const roleAggMap = new Map();
+    for (const r of roleDistRaw) {
+      const tid = r?._id?.tenantId ? String(r._id.tenantId) : '';
+      if (tid && !allowedTenantIds.has(tid)) continue;
+      const roleKey = String(r?._id?.role ?? r?._id ?? '');
+      const prev = roleAggMap.get(roleKey) || { total: 0, active: 0 };
+      prev.total += r.total || 0;
+      prev.active += r.active || 0;
+      roleAggMap.set(roleKey, prev);
+    }
+    return ROLE_CATALOG.map((rc) => {
+      const found = roleAggMap.get(rc.role) || { total: 0, active: 0 };
+      return {
+        role: rc.role,
+        label: rc.label,
+        total: found.total,
+        active: found.active
+      };
+    });
+  };
+  const roleDistribution = buildRoleDistributionForSchoolSet(nonDemoSchools);
+  const roleDistributionWithDemo = buildRoleDistributionForSchoolSet(schools);
 
   // Top 10 trường tiêu biểu theo giá trị hợp đồng ARR & quy mô học sinh (hiển thị gọn đẹp trên biểu đồ dù có hàng nghìn trường)
   const topSchools = [...nonDemoSchools]
@@ -1803,7 +1821,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
         const periodKey = `${y}-${String(m).padStart(2, '0')}`;
         const label = `${String(m).padStart(2, '0')}/${y}`;
         const endOfMonthUtc = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999) - 7 * 3600 * 1000);
-        const onboardedUpToMonth = schools.filter((s) => {
+        const onboardedUpToMonth = nonDemoSchools.filter((s) => {
           if (!s.createdAt) return true;
           return new Date(s.createdAt) <= endOfMonthUtc;
         });
@@ -1837,6 +1855,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     moduleCatalog: ALL_MODULE_DEFINITIONS,
     settings,
     summaryWithDemo,
+    roleDistributionWithDemo,
     allSchools: schools
   };
 
@@ -1877,10 +1896,14 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
 
   let filtered = rawList;
   if (statusFilter && statusFilter !== 'all') {
-    if (statusFilter === 'expired') {
-      filtered = filtered.filter((s) => Boolean(s.isExpired));
+    if (statusFilter === 'suspended') {
+      filtered = filtered.filter((s) => s.status === 'suspended');
+    } else if (statusFilter === 'terminated') {
+      filtered = filtered.filter((s) => s.status === 'terminated');
+    } else if (statusFilter === 'expired') {
+      filtered = filtered.filter((s) => s.status !== 'suspended' && s.status !== 'terminated' && Boolean(s.isExpired));
     } else if (statusFilter === 'expiring_soon') {
-      filtered = filtered.filter((s) => Boolean(s.isExpiringSoon));
+      filtered = filtered.filter((s) => s.status === 'active' && !s.isExpired && Boolean(s.isExpiringSoon));
     } else if (statusFilter === 'active') {
       filtered = filtered.filter((s) => s.status === 'active' && !s.isExpired);
     } else {
@@ -1924,10 +1947,11 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
   const safePage = Math.min(page, totalPages);
   const pagedSchools = filtered.slice((safePage - 1) * limit, safePage * limit);
 
-  const { allSchools: _unusedAll, summaryWithDemo, ...restPayload } = base;
+  const { allSchools: _unusedAll, summaryWithDemo, roleDistributionWithDemo, ...restPayload } = base;
   return {
     ...restPayload,
     summary: includeDemo ? summaryWithDemo : restPayload.summary,
+    roleDistribution: includeDemo ? roleDistributionWithDemo : restPayload.roleDistribution,
     schools: pagedSchools,
     pagination: {
       page: safePage,
@@ -3410,8 +3434,9 @@ const buildGrowthTimeBuckets = (rangeKey = '12m') => {
  * @param {{ range?: string }} [options]
  * @returns {Promise<object>}
  */
-const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
+const getPlatformGrowthAnalytics = async ({ range = '12m', includeDemo = false } = {}) => {
   const validRange = ['7d', '30d', '6m', '12m'].includes(range) ? range : '12m';
+  const shouldIncludeDemo = includeDemo === true || includeDemo === 'true' || includeDemo === '1';
   const buckets = buildGrowthTimeBuckets(validRange);
   const rangeStartDate = new Date(buckets[0]?.startMs || 0);
   const rangeEndDate = new Date(buckets[buckets.length - 1]?.endMs || Date.now());
@@ -3426,71 +3451,78 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     return new Date(`${periodStr}-15T12:00:00.000+07:00`).getTime();
   };
 
-  // Tối ưu quy mô hàng nghìn trường (hàng trăm nghìn User & Student):
-  // Thay vì nạp toàn bộ document vào RAM Node.js, gom nhóm trực tiếp ngay trong MongoDB Aggregation.
-  const [settings, tenants, userGrouped, activeLoginCountAgg, studentGrouped] = await Promise.all([
+  // Bước 1: Tải cấu hình & danh sách trường hợp lệ (mặc định loại bỏ trường thử nghiệm/Demo để khớp 100% KPI toàn hệ thống — BUG-10)
+  const [settings, tenants] = await Promise.all([
     getSystemSettings(),
-    Tenant.find({})
-      .select('_id code name status subscriptionPlan enabledModules config saasBilling createdAt licenseExpiresAt')
+    Tenant.find(shouldIncludeDemo ? {} : { isDemoTenant: { $ne: true } })
+      .select('_id code name status isDemoTenant subscriptionPlan enabledModules config saasBilling createdAt licenseExpiresAt')
       .sort({ createdAt: 1 })
-      .lean(),
-    User.aggregate([
-      { $match: { tenantId: { $ne: null } } },
-      {
-        $group: {
-          _id: {
-            createdKey: {
-              $cond: [
-                { $ifNull: ['$createdAt', false] },
-                { $dateToString: { format: dateFmt, date: '$createdAt', timezone: '+07:00' } },
-                isDailyBucket ? '1970-01-01' : '1970-01'
-              ]
-            },
-            loginKey: {
-              $cond: [
-                { $ifNull: ['$lastLogin', false] },
-                { $dateToString: { format: dateFmt, date: '$lastLogin', timezone: '+07:00' } },
-                ''
-              ]
-            },
-            isParent: { $eq: ['$role', 'parent'] },
-            isActive: { $eq: ['$status', 'active'] }
-          },
-          count: { $sum: 1 }
-        }
-      }
-    ]),
-    User.countDocuments({
-      tenantId: { $ne: null },
-      lastLogin: { $gte: rangeStartDate, $lte: rangeEndDate }
-    }),
-    Student.aggregate([
-      { $match: { tenantId: { $ne: null } } },
-      {
-        $project: {
-          tenantId: 1,
-          isEnrolled: { $in: ['$status', ['enrolled', 'temporarily_absent']] },
-          effDate: { $ifNull: ['$enrollmentDate', '$createdAt'] }
-        }
-      },
-      {
-        $group: {
-          _id: {
-            tenantId: '$tenantId',
-            isEnrolled: '$isEnrolled',
-            effKey: {
-              $cond: [
-                { $ifNull: ['$effDate', false] },
-                { $dateToString: { format: dateFmt, date: '$effDate', timezone: '+07:00' } },
-                isDailyBucket ? '1970-01-01' : '1970-01'
-              ]
+      .lean()
+  ]);
+
+  const allowedTenantObjectIds = tenants.map((t) => t._id);
+
+  // Bước 2: Tối ưu quy mô hàng nghìn trường bằng MongoDB Aggregation lọc chặt theo allowedTenantObjectIds
+  const [userGrouped, activeLoginCountAgg, studentGrouped] = allowedTenantObjectIds.length
+    ? await Promise.all([
+        User.aggregate([
+          { $match: { tenantId: { $in: allowedTenantObjectIds } } },
+          {
+            $group: {
+              _id: {
+                createdKey: {
+                  $cond: [
+                    { $ifNull: ['$createdAt', false] },
+                    { $dateToString: { format: dateFmt, date: '$createdAt', timezone: '+07:00' } },
+                    isDailyBucket ? '1970-01-01' : '1970-01'
+                  ]
+                },
+                loginKey: {
+                  $cond: [
+                    { $ifNull: ['$lastLogin', false] },
+                    { $dateToString: { format: dateFmt, date: '$lastLogin', timezone: '+07:00' } },
+                    ''
+                  ]
+                },
+                isParent: { $eq: ['$role', 'parent'] },
+                isActive: { $eq: ['$status', 'active'] }
+              },
+              count: { $sum: 1 }
+            }
+          }
+        ]),
+        User.countDocuments({
+          tenantId: { $in: allowedTenantObjectIds },
+          lastLogin: { $gte: rangeStartDate, $lte: rangeEndDate }
+        }),
+        Student.aggregate([
+          { $match: { tenantId: { $in: allowedTenantObjectIds } } },
+          {
+            $project: {
+              tenantId: 1,
+              isEnrolled: { $in: ['$status', ['enrolled', 'temporarily_absent']] },
+              effDate: { $ifNull: ['$enrollmentDate', '$createdAt'] }
             }
           },
-          count: { $sum: 1 }
-        }
-      }
-    ])
-  ]);
+          {
+            $group: {
+              _id: {
+                tenantId: '$tenantId',
+                isEnrolled: '$isEnrolled',
+                effKey: {
+                  $cond: [
+                    { $ifNull: ['$effDate', false] },
+                    { $dateToString: { format: dateFmt, date: '$effDate', timezone: '+07:00' } },
+                    isDailyBucket ? '1970-01-01' : '1970-01'
+                  ]
+                }
+              },
+              count: { $sum: 1 }
+            }
+          }
+        ])
+      ])
+    : [[], 0, []];
 
   const saasPricingConfig = normalizeSaasPricingConfig(settings.saasPricing);
 

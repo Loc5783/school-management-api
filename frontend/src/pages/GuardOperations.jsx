@@ -682,8 +682,26 @@ export default function GuardOperations() {
             <div className="guard-student-results">
               {students.map((student) => <article key={student._id} style={{ alignItems: 'flex-start' }}>
                 <span className="student-avatar large">{(student?.fullName || 'H').charAt(0)}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <strong>{student.fullName}</strong>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong>{student.fullName}</strong>
+                    <span
+                      className={`student-status ${
+                        student.gateStatus === 'arrival'
+                          ? 'enrolled'
+                          : student.gateStatus === 'departure'
+                            ? 'withdrawn'
+                            : 'temporarily_absent'
+                      }`}
+                    >
+                      {student.gateStatusLabel ||
+                        (student.gateStatus === 'arrival'
+                          ? 'Đang ở trường'
+                          : student.gateStatus === 'departure'
+                            ? 'Đã bàn giao rời trường'
+                            : 'Chưa vào trường')}
+                    </span>
+                  </div>
                   <small style={{ display: 'block' }}>{student.studentCode} · {student.className || 'Chưa xếp lớp'}</small>
                   {student.authorizedPickers?.length > 0 ? (
                     <div style={{ marginTop: 6, padding: '6px 9px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 12 }}>
@@ -703,7 +721,36 @@ export default function GuardOperations() {
                     <small style={{ display: 'block', marginTop: 4, color: '#64748B' }}>Chưa cập nhật người đón hợp lệ</small>
                   )}
                 </div>
-                <div><button className="button button-primary" disabled={state.saving || date !== localDate()} onClick={() => recordGate(student)}>Ghi nhận vào trường</button></div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                  {(!student.gateStatus || student.gateStatus === 'not_recorded') && (
+                    <button
+                      className="button button-primary"
+                      disabled={state.saving || date !== localDate()}
+                      onClick={() => recordGate(student)}
+                    >
+                      Ghi nhận vào trường
+                    </button>
+                  )}
+                  {student.gateStatus === 'arrival' && (
+                    canOpenPickups ? (
+                      <Link className="button button-secondary" to={`/pickups?studentId=${student._id}`}>
+                        Kiểm tra người đón
+                      </Link>
+                    ) : (
+                      <span style={{ fontSize: 12, fontWeight: 700, color: '#15803D' }}>✓ Đã có mặt tại trường</span>
+                    )
+                  )}
+                  {student.gateStatus === 'departure' && (
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                      {student.departedAt ? `Đã về lúc ${dateTimeText(student.departedAt)}` : 'Đã rời trường'}
+                    </span>
+                  )}
+                  {student.gateStatus === 'absent' && (
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#B45309' }}>
+                      {student.gateStatusLabel || 'Báo nghỉ hôm nay'}
+                    </span>
+                  )}
+                </div>
               </article>)}
             </div>
             <div className="guard-live-toolbar">

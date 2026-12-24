@@ -507,35 +507,58 @@ const searchStudents = async (req, res) => {
       .limit(10)
       .lean();
     const studentIds = students.map((s) => s._id);
-    const pendingReqs = studentIds.length
-      ? await StudentProfileChangeRequest.find({
-          ...tenantFilter,
-          studentId: { $in: studentIds },
-          status: 'pending'
-        })
-          .select('studentId changes.authorizedPickers')
-          .lean()
-      : [];
+    const gateDateKey = isValidWorkDate(req.query.date) ? req.query.date : today();
+    const { resolveUnifiedStudentGateStatusMap } = require('../services/guardGateAttendanceSyncService');
+    const [pendingReqs, gateStatusMap] = await Promise.all([
+      studentIds.length
+        ? StudentProfileChangeRequest.find({
+            ...tenantFilter,
+            studentId: { $in: studentIds },
+            status: 'pending'
+          })
+            .select('studentId changes.authorizedPickers')
+            .lean()
+        : Promise.resolve([]),
+      resolveUnifiedStudentGateStatusMap({
+        tenantFilter,
+        studentIds,
+        dateKey: gateDateKey
+      })
+    ]);
     const pendingMap = new Map(
       pendingReqs.map((r) => [String(r.studentId), Array.isArray(r.changes?.authorizedPickers) ? r.changes.authorizedPickers : []])
     );
 
-    const data = students.map((student) => ({
-      _id: student._id,
-      fullName: student.fullName,
-      studentCode: student.studentCode,
-      avatar: student.avatar,
-      classroomId: student.classroomId,
-      className: student.className,
-      emergencyContact: student.emergencyContact?.phone
-        ? {
-            name: student.emergencyContact.name,
-            relationship: student.emergencyContact.relationship,
-            phoneLast4: extractLast4Digits(student.emergencyContact.phone)
-          }
-        : null,
-      authorizedPickers: buildMaskedStudentPickers(student, pendingMap.get(String(student._id)) || [])
-    }));
+    const data = students.map((student) => {
+      const gateSync = gateStatusMap.get(String(student._id)) || {
+        gateStatus: 'not_recorded',
+        gateStatusLabel: 'Chưa vào trường',
+        arrivedAt: null,
+        departedAt: null,
+        attendanceStatus: null
+      };
+      return {
+        _id: student._id,
+        fullName: student.fullName,
+        studentCode: student.studentCode,
+        avatar: student.avatar,
+        classroomId: student.classroomId,
+        className: student.className,
+        gateStatus: gateSync.gateStatus,
+        gateStatusLabel: gateSync.gateStatusLabel,
+        arrivedAt: gateSync.arrivedAt,
+        departedAt: gateSync.departedAt,
+        attendanceStatus: gateSync.attendanceStatus,
+        emergencyContact: student.emergencyContact?.phone
+          ? {
+              name: student.emergencyContact.name,
+              relationship: student.emergencyContact.relationship,
+              phoneLast4: extractLast4Digits(student.emergencyContact.phone)
+            }
+          : null,
+        authorizedPickers: buildMaskedStudentPickers(student, pendingMap.get(String(student._id)) || [])
+      };
+    });
     return res.json({ success: true, data, pagination: { page, limit: 10, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
   } catch (error) { return sendError(res, error, 'Không thể tìm học sinh'); }
 };
@@ -1352,10 +1375,22 @@ const resolveQrCode = async (req, res) => {
       .lean();
     if (!student) throw fail('Mã QR không hợp lệ hoặc không còn hiệu lực', 404);
     await assertGuardClassroomCampusAccess(req, student.classroomId, tenantFilter);
-    const [latest, pendingReq] = await Promise.all([
-      StudentGateEvent.findOne({ studentId: student._id, gateDate: today(), ...tenantFilter }).sort({ occurredAt: -1 }).lean(),
+    const { resolveUnifiedStudentGateStatusMap } = require('../services/guardGateAttendanceSyncService');
+    const [gateStatusMap, pendingReq] = await Promise.all([
+      resolveUnifiedStudentGateStatusMap({
+        tenantFilter,
+        studentIds: [student._id],
+        dateKey: today()
+      }),
       StudentProfileChangeRequest.findOne({ studentId: student._id, status: 'pending', ...tenantFilter }).select('changes.authorizedPickers').lean()
     ]);
+    const gateSync = gateStatusMap.get(String(student._id)) || {
+      gateStatus: 'not_recorded',
+      gateStatusLabel: 'Chưa vào trường',
+      arrivedAt: null,
+      departedAt: null,
+      attendanceStatus: null
+    };
     return res.json({
       success: true,
       data: {
@@ -1367,7 +1402,10 @@ const resolveQrCode = async (req, res) => {
           avatar: student.avatar,
           classroomId: student.classroomId,
           className: student.className,
-          gateStatus: latest?.direction || 'not_recorded',
+          gateStatus: gateSync.gateStatus,
+          gateStatusLabel: gateSync.gateStatusLabel,
+          arrivedAt: gateSync.arrivedAt,
+          departedAt: gateSync.departedAt,
           authorizedPickers: buildMaskedStudentPickers(student, pendingReq?.changes?.authorizedPickers || [])
         }
       }

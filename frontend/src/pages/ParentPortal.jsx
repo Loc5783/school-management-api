@@ -13,7 +13,7 @@ import { formatVietnamDate } from "../utils/dateHelpers";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
-import { cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
+import { useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/kindexaDesignTokens";
 import { getStoredTenant } from "../utils/storage";
 import { isTenantModuleEnabled } from "../utils/tenantModules";
@@ -33,6 +33,10 @@ import {
   formatStudentAllergyLabels,
   isStandardAllergenCode,
 } from "../utils/allergenFormatter";
+import {
+  formatParentSafeLunch,
+  formatParentSafeMealItems,
+} from "../components/parent/parentSafeMealResolver";
 
 const attendanceText = {
   present: "Có mặt",
@@ -59,24 +63,6 @@ const mealItems = (meal) => {
   if (Array.isArray(m.items)) return m.items;
   if (m.dishName) return [m];
   return [];
-};
-const dishes = (meal) =>
-  mealItems(meal)
-    .map((item) => cleanFoodLabel(item?.dishName || item?.name))
-    .filter(Boolean)
-    .join(", ");
-const lunchDishes = (lunch) => {
-  const l = lunch || {};
-  return [
-    ...(l.mainDishes || (l.mainDish?.dishName ? [l.mainDish] : [])),
-    ...(l.stirFryDishes ||
-      (l.stirFryDish?.dishName ? [l.stirFryDish] : [])),
-    ...(l.soupDishes || (l.soupDish?.dishName ? [l.soupDish] : [])),
-    ...(l.desserts || (l.dessert?.dishName ? [l.dessert] : [])),
-  ]
-    .map((item) => cleanFoodLabel(item?.dishName || item?.name))
-    .filter(Boolean)
-    .join(", ");
 };
 const DAY_LABELS_VI = {
   monday: "Thứ Hai",
@@ -783,7 +769,25 @@ export default function ParentPortal() {
                         <span className="parent-today-icon warm"><Icon name="utensils" size={16} /></span>
                         <p>
                           <small>Bữa trưa &amp; Năng lượng ngày</small>
-                          <strong>{menuForToday ? (lunchDishes(menuForToday.lunch) || "Đã có thực đơn") : "Chưa công bố"}</strong>
+                          {(() => {
+                            if (!menuForToday) return <strong>Chưa công bố</strong>;
+                            const safeTodayLunch = formatParentSafeLunch({
+                              lunch: menuForToday.lunch,
+                              student: child,
+                              menuDoc: currentWeekMenu,
+                              dayOfWeek: menuForToday.dayOfWeek,
+                            });
+                            return (
+                              <>
+                                <strong>{safeTodayLunch.text || "Đã có thực đơn"}</strong>
+                                {safeTodayLunch.substitutions.length > 0 && (
+                                  <small style={{ display: "block", color: "#B45309", fontWeight: 700, marginTop: 2 }}>
+                                    ✓ Đã áp dụng khay riêng an toàn theo hồ sơ dị ứng của bé
+                                  </small>
+                                )}
+                              </>
+                            );
+                          })()}
                           {menuForToday && (() => {
                             const todayNut = summarizeDayNutrition(menuForToday);
                             return todayNut.calories > 0 ? (
@@ -1575,15 +1579,72 @@ export default function ParentPortal() {
                 <div className="parent-menu-days">
                   {(latestMenu.days || []).slice(0, 5).map((day) => {
                     const isStandardMoet = latestMenu.mealScheduleMode === "standard_moet";
-                    const breakfastText = dishes(day.breakfast);
-                    const morningSnackText = dishes(day.morningSnack);
+                    const safeBreakfast = formatParentSafeMealItems({
+                      items: mealItems(day.breakfast),
+                      student: child,
+                      menuDoc: latestMenu,
+                      dayOfWeek: day.dayOfWeek,
+                      mealType: "breakfast",
+                    });
+                    const safeMorningSnack = formatParentSafeMealItems({
+                      items: mealItems(day.morningSnack),
+                      student: child,
+                      menuDoc: latestMenu,
+                      dayOfWeek: day.dayOfWeek,
+                      mealType: "morningSnack",
+                    });
+                    const safeLunch = formatParentSafeLunch({
+                      lunch: day.lunch,
+                      student: child,
+                      menuDoc: latestMenu,
+                      dayOfWeek: day.dayOfWeek,
+                    });
+                    const safeAfternoonSnack = formatParentSafeMealItems({
+                      items: mealItems(day.afternoonSnack),
+                      student: child,
+                      menuDoc: latestMenu,
+                      dayOfWeek: day.dayOfWeek,
+                      mealType: "afternoonSnack",
+                    });
+                    const safeDinner = formatParentSafeMealItems({
+                      items: mealItems(day.dinner),
+                      student: child,
+                      menuDoc: latestMenu,
+                      dayOfWeek: day.dayOfWeek,
+                      mealType: "dinner",
+                    });
+                    const breakfastText = safeBreakfast.text;
+                    const morningSnackText = safeMorningSnack.text;
+                    const hasDaySubstitution =
+                      safeBreakfast.substitutions.length > 0 ||
+                      safeMorningSnack.substitutions.length > 0 ||
+                      safeLunch.substitutions.length > 0 ||
+                      safeAfternoonSnack.substitutions.length > 0 ||
+                      safeDinner.substitutions.length > 0;
                     const dayDateKey = day?.date ? vnDateFormatter.format(new Date(day.date)) : "";
                     const dayCancellations = (latestMenu.activeMealCancellations || []).filter(
                       (c) => dayDateKey && c.targetDateKey === dayDateKey
                     );
                     return (
                       <article key={day.dayOfWeek} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <strong>{formatMenuDayTitle(day)}</strong>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                          <strong>{formatMenuDayTitle(day)}</strong>
+                          {hasDaySubstitution && (
+                            <span
+                              style={{
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: "#FEF3C7",
+                                border: "1px solid #F59E0B",
+                                color: "#92400E",
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              ✓ Có món khay riêng an toàn
+                            </span>
+                          )}
+                        </div>
                         {dayCancellations.map((c) => (
                           <div
                             key={c._id}
@@ -1620,14 +1681,14 @@ export default function ParentPortal() {
                           </p>
                         )}
                         <p>
-                          <b>Trưa:</b> {lunchDishes(day.lunch) || "—"}
+                          <b>Trưa:</b> {safeLunch.text || "—"}
                         </p>
                         <p>
-                          <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
+                          <b>Xế:</b> {safeAfternoonSnack.text || "—"}
                         </p>
-                        {dishes(day.dinner) ? (
+                        {safeDinner.text ? (
                           <p>
-                            <b>Tối:</b> {dishes(day.dinner)}
+                            <b>Tối:</b> {safeDinner.text}
                           </p>
                         ) : null}
                       </article>

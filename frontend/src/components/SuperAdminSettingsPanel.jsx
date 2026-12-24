@@ -1219,11 +1219,21 @@ export default function SuperAdminSettingsPanel({
             </div>
             <div className="hn-summary-row">
               <span>Máy chủ Email SMTP</span>
-              <strong style={{ color: savedSnapshot.emailConfig?.enabled ? '#15803d' : '#b45309' }}>
-                {savedSnapshot.emailConfig?.enabled
-                  ? `Đang bật (${savedSnapshot.emailConfig.senderEmail || 'SMTP'})`
-                  : 'Chưa bật'}
-              </strong>
+              {(() => {
+                const emailCfg = savedSnapshot.emailConfig || {};
+                const isKeyHealthy = Boolean(emailCfg.hasAppPassword) && !emailCfg.isDecryptionBroken;
+                const isTrulyReady = Boolean(emailCfg.enabled) && Boolean(emailCfg.senderEmail) && isKeyHealthy;
+                const needsKeyReset = Boolean(emailCfg.enabled) && !isKeyHealthy;
+                return (
+                  <strong style={{ color: isTrulyReady ? '#15803d' : '#b45309' }}>
+                    {isTrulyReady
+                      ? `Đang bật (${emailCfg.senderEmail})`
+                      : needsKeyReset
+                        ? 'Cần nhập lại khóa SMTP'
+                        : 'Chưa bật'}
+                  </strong>
+                );
+              })()}
             </div>
           </div>
         </div>

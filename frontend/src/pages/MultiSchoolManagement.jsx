@@ -2486,6 +2486,7 @@ export default function MultiSchoolManagement() {
               saasPricing={saasPricing}
               roleDistribution={roleDistribution}
               schools={schools}
+              includeDemoSchools={includeDemoSchools}
               onOpenReport={(id) => setReportSchoolId(id)}
               onOpenConfig={openEditModal}
               onOpenAccounts={(s) => setAccountModalSchool(s)}
@@ -2584,11 +2585,14 @@ export default function MultiSchoolManagement() {
                     }}
                     style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #DFD3B6', background: '#FFFDF7', fontWeight: 600 }}
                   >
-                    <option value="all">Tất cả trạng thái ({summary.totalSchools || schoolsPagination.total})</option>
-                    <option value="active">Đang hoạt động ({summary.activeSchools})</option>
-                    <option value="expiring_soon">Sắp hết hạn ({summary.expiringSoonSchools || 0})</option>
+                    <option value="all">Tất cả trạng thái ({summary.totalSchools ?? schoolsPagination.total})</option>
+                    <option value="active">Đang hoạt động ({summary.activeSchools || 0})</option>
+                    <option value="expiring_soon">↳ Sắp hết hạn trong 30 ngày ({summary.expiringSoonSchools || 0})</option>
                     <option value="expired">Quá hạn hợp đồng ({summary.expiredSchools || 0})</option>
                     <option value="suspended">Tạm ngưng ({summary.suspendedSchools || 0})</option>
+                    {(summary.terminatedSchools || 0) > 0 && (
+                      <option value="terminated">Đã đóng hợp đồng ({summary.terminatedSchools})</option>
+                    )}
                   </select>
                   <label
                     style={{

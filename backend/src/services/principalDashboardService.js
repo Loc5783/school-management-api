@@ -200,14 +200,14 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       endDate: { $gte: todayStart },
       ...tenantFilter
     })
-      .select('name className weekNumber schoolYear startDate endDate status')
-      .limit(3)
+      .select('name className menuScope scopeLabel sharedGroupKey weekNumber schoolYear startDate endDate status')
+      .limit(10)
       .lean(),
     Menu.find({ status: 'pending_approval', ...tenantFilter })
       .select('_id sharedGroupKey')
       .lean(),
     MealServing.find({ dateKey: today, ...tenantFilter })
-      .select('classroomId plannedAtCook cookedCount deliveredCount receivedCount')
+      .select('classroomId reportedPresentCount plannedAtCook cookedCount deliveredCount receivedCount')
       .lean(),
     FoodInspection.find({
       ...tenantFilter,
@@ -525,6 +525,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
         : null,
       mealServing: mealDoc
         ? {
+            reportedPresentCount: mealDoc.reportedPresentCount,
             plannedAtCook: mealDoc.plannedAtCook,
             cookedCount: mealDoc.cookedCount,
             deliveredCount: mealDoc.deliveredCount,
@@ -672,7 +673,13 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
 
   const classNameMap = new Map(classrooms.map((c) => [String(c._id), c.name]));
   for (const ms of mealServingsToday) {
-    plannedMealsToday += Number(ms.plannedAtCook || 0);
+    const plannedCountForClass =
+      ms.plannedAtCook != null
+        ? Number(ms.plannedAtCook)
+        : ms.reportedPresentCount != null
+          ? Number(ms.reportedPresentCount)
+          : 0;
+    plannedMealsToday += plannedCountForClass;
     cookedMealsToday += Number(ms.cookedCount || 0);
     deliveredMealsToday += Number(ms.deliveredCount || 0);
     receivedMealsToday += Number(ms.receivedCount || 0);
@@ -687,7 +694,11 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
         className: clsName,
         message: `Lệch suất giao/nhận: Bếp giao ${ms.deliveredCount} – Lớp nhận ${ms.receivedCount}`
       });
-    } else if (Number(ms.cookedCount || 0) < Number(ms.plannedAtCook || 0)) {
+    } else if (
+      ms.cookedCount != null &&
+      ms.plannedAtCook != null &&
+      Number(ms.cookedCount) < Number(ms.plannedAtCook)
+    ) {
       mealDiscrepancies.push({
         className: clsName,
         message: `Nấu thấp hơn báo suất: Báo ${ms.plannedAtCook} – Thực nấu ${ms.cookedCount}`
@@ -924,10 +935,18 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     finance: financeSummary,
     boardingAndKitchen: {
       activeMenuName: menusToday[0]
-        ? (
-            menusToday[0].name ||
-            `Thực đơn Tuần ${menusToday[0].weekNumber || ''}${menusToday[0].className ? ` · ${menusToday[0].className}` : ''}`.trim()
-          )
+        ? (() => {
+            const m0 = menusToday[0];
+            if (m0.name) return m0.name;
+            const isMultiOrSchoolWide =
+              menusToday.length > 1 ||
+              Boolean(m0.sharedGroupKey) ||
+              (m0.menuScope && m0.menuScope !== 'single_class');
+            const scopeSuffix = isMultiOrSchoolWide
+              ? 'Toàn trường'
+              : m0.className || '';
+            return `Thực đơn Tuần ${m0.weekNumber || ''}${scopeSuffix ? ` · ${scopeSuffix}` : ''}`.trim();
+          })()
         : 'Chưa công bố thực đơn tuần này',
       hasApprovedMenuToday: menusToday.length > 0,
       menuScheduleReminders,

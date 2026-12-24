@@ -1332,9 +1332,13 @@ function ClassOperationsTable({ classes, showTeacherLink, tenant }) {
                       ) : (
                         <>
                           <span style={{ fontSize: 13 }}>
-                            {cls.mealServing
+                            {cls.mealServing?.cookedCount != null
                               ? `Thực nấu: ${cls.mealServing.cookedCount} suất`
-                              : 'Chưa chốt suất'}
+                              : cls.mealServing?.plannedAtCook != null
+                                ? `Báo Bếp: ${cls.mealServing.plannedAtCook} suất (Chờ nấu)`
+                                : cls.mealServing?.reportedPresentCount != null
+                                  ? `Báo Bếp: ${cls.mealServing.reportedPresentCount} suất (Chờ chốt nấu)`
+                                  : 'Chưa chốt suất'}
                           </span>
                           {cls.allergyCount > 0 && (
                             <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>
