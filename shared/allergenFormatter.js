@@ -147,8 +147,12 @@ const formatSingleAllergyDisplay = (entry, options = {}) => {
 
   const obj = typeof entry === 'string' ? { allergen: entry } : entry;
   const rawAllergen = cleanDeclarationString(obj.allergen);
+  const rawLabelFallback = cleanDeclarationString(
+    String(obj.rawTerm || obj.allergenLabel || '').replace(/\s*\[Nhóm:[^\]]+\]\s*$/i, '')
+  );
   const rawNote = cleanDeclarationString(obj.note);
-  const cleanNote = isNegativeHealthValue(rawNote) ? '' : rawNote;
+  const effectiveNote = rawNote || (rawLabelFallback && stripVietnameseDiacritics(rawLabelFallback) !== stripVietnameseDiacritics(rawAllergen) ? rawLabelFallback : '');
+  const cleanNote = isNegativeHealthValue(effectiveNote) ? '' : effectiveNote;
 
   if ((!rawAllergen || isNegativeHealthValue(rawAllergen)) && !cleanNote) return '';
 
@@ -158,8 +162,17 @@ const formatSingleAllergyDisplay = (entry, options = {}) => {
   let baseText = '';
   if (isCode) {
     const code = rawAllergen.toLowerCase();
-    const groupLabel = ALLERGEN_GROUP_LABELS_VI[code] || rawAllergen;
-    baseText = cleanNote ? `${cleanNote} [Nhóm: ${groupLabel}]` : groupLabel;
+    if (cleanNote) {
+      const multiGroups = resolveAllergenGroups(`${code} ${cleanNote}`);
+      const groupList = multiGroups.length > 0 ? multiGroups : [code];
+      const groupText = groupList.map((g) => ALLERGEN_GROUP_LABELS_VI[g] || g).join(', ');
+      const sameAsSingleGroup =
+        groupList.length === 1 &&
+        stripVietnameseDiacritics(cleanNote) === stripVietnameseDiacritics(groupText);
+      baseText = sameAsSingleGroup ? cleanNote : `${cleanNote} [Nhóm: ${groupText}]`;
+    } else {
+      baseText = ALLERGEN_GROUP_LABELS_VI[code] || rawAllergen;
+    }
   } else {
     const verbatimCore = isOtherPlaceholder ? cleanNote : rawAllergen;
     const extraDetail = !isOtherPlaceholder && cleanNote ? ` (${cleanNote})` : '';
@@ -234,8 +247,12 @@ const formatStudentAllergyLabels = (studentOrAllergies, options = {}) => {
 
     const obj = typeof item === 'string' ? { allergen: item } : (item || {});
     const rawAllergen = cleanDeclarationString(obj.allergen);
+    const rawLabelFallback = cleanDeclarationString(
+      String(obj.rawTerm || obj.allergenLabel || '').replace(/\s*\[Nhóm:[^\]]+\]\s*$/i, '')
+    );
     const rawNote = cleanDeclarationString(obj.note);
-    const cleanNote = isNegativeHealthValue(rawNote) ? '' : rawNote;
+    const effectiveNote = rawNote || (rawLabelFallback && stripVietnameseDiacritics(rawLabelFallback) !== stripVietnameseDiacritics(rawAllergen) ? rawLabelFallback : '');
+    const cleanNote = isNegativeHealthValue(effectiveNote) ? '' : effectiveNote;
     const asciiAllergen = stripVietnameseDiacritics(rawAllergen);
     const genericGroupCode = !cleanNote ? (GENERIC_GROUP_LABEL_ASCII_TO_CODE[asciiAllergen] || '') : '';
     const isGenericGroupOnly = Boolean(genericGroupCode);

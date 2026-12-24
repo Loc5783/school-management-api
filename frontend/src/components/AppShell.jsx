@@ -907,7 +907,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   }, [tenant]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || user.mustChangePassword || user.securitySettings?.mustChangePassword) return undefined;
     const notificationsEnabled = isTenantModuleEnabled('notifications', tenant);
     const chatEnabled = ['parent', 'teacher'].includes(user.role) && isTenantModuleEnabled('chat', tenant);
     let lastPolledAt = 0;

@@ -817,12 +817,14 @@ const getClassroomDietaryAlerts = async (req, res) => {
                     studentId: student._id,
                     studentName: student.fullName,
                     mealProvisionMode: student.mealProvisionMode || 'school_kitchen',
+                    rawAllergies: student.allergies || [],
                     allergies: profile.trueAllergies.map((al) => ({
                         allergen: al.allergenCode !== 'other' ? al.allergenCode : al.allergen,
                         allergenCodes: al.allergenCodes || [al.allergenCode],
                         allergenLabel: al.allergenLabel,
+                        rawTerm: al.rawTerm || '',
                         severity: al.severity || 'moderate',
-                        note: al.note || ''
+                        note: al.note || al.rawTerm || ''
                     })),
                     dietaryRestrictions: profile.dietaryRestrictions.map((code) => ({
                         code,

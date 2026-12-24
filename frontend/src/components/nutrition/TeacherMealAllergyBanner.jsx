@@ -34,7 +34,11 @@ export default function TeacherMealAllergyBanner({ alerts = [] }) {
           </strong>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {safeAlerts.map((al) => {
-              const formattedAllergens = formatStudentAllergyLabels(al.allergies || al);
+              const formattedAllergens = formatStudentAllergyLabels(
+                Array.isArray(al.rawAllergies) && al.rawAllergies.length > 0
+                  ? al.rawAllergies
+                  : al.allergies || al
+              );
               const allergenText = formattedAllergens.join(', ');
               return (
                 <span
