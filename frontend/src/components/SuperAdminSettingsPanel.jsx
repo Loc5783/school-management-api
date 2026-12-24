@@ -1050,7 +1050,7 @@ export default function SuperAdminSettingsPanel({
                     />
                     <span className="hn-input-suffix-tag">ký tự</span>
                   </div>
-                  <span className="hn-field-hint">Tối thiểu từ 10 đến 32 ký tự (chuẩn bảo mật P0-6)</span>
+                  <span className="hn-field-hint">Cho phép cấu hình từ 10 đến 32 ký tự trên toàn hệ thống</span>
                 </div>
               </div>
 

@@ -114,6 +114,7 @@ html body .kx-picker-search:focus-within {
   box-shadow: 0 0 0 3px rgba(30, 111, 54, 0.14) !important;
 }
 
+html body form.classroom-form.kx-staff-modal .kx-picker-search input,
 html body .kx-picker-search input {
   flex: 1 1 auto;
   width: 100% !important;
@@ -123,8 +124,9 @@ html body .kx-picker-search input {
   margin: 0 !important;
   padding: 0 2px !important;
   border: 0 !important;
+  border-width: 0 !important;
   border-radius: 0 !important;
-  background: transparent !important;
+  background: none !important;
   background-color: transparent !important;
   box-shadow: none !important;
   outline: none !important;

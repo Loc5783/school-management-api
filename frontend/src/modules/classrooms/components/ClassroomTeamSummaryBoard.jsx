@@ -87,7 +87,9 @@ export default function ClassroomTeamSummaryBoard({
           </div>
         ) : (
           <div className="kx-role-empty">
-            Chưa có GV Chủ nhiệm — bấm <strong>&nbsp;Chọn GVCN&nbsp;</strong> ở danh sách dưới.
+            <span>
+              Chưa có GV Chủ nhiệm — bấm <strong>Chọn GVCN</strong> ở danh sách dưới.
+            </span>
           </div>
         )}
       </section>
@@ -133,7 +135,9 @@ export default function ClassroomTeamSummaryBoard({
           </div>
         ) : (
           <div className="kx-role-empty">
-            Chưa có GV Phụ lớp — bấm <strong>&nbsp;+ GV phụ&nbsp;</strong> ở danh sách dưới.
+            <span>
+              Chưa có GV Phụ lớp — bấm <strong>+ GV phụ</strong> ở danh sách dưới.
+            </span>
           </div>
         )}
       </section>

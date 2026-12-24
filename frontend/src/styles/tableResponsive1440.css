@@ -1,0 +1,85 @@
+/**
+ * @fileoverview Tối ưu hiển thị Bảng dữ liệu rộng ở màn hình Laptop `1440×900` (`UI-02`)
+ * và chuẩn hóa không ngắt dòng đơn vị tiền tệ `/ tháng`, `/ năm` trên SuperAdmin (`UI-09`).
+ * Tách file chuyên biệt `<= 350` dòng theo chuẩn AGENTS.md §2 (không nhồi vào index.css).
+ */
+
+/* 1. Ghim cột Thao tác bên phải rõ nét, nền kem đặc không xuyên thấu chữ phía dưới */
+html body :is(.classroom-list .data-table, .hr-workspace .student-list-card .data-table, .sa-clean-table) th:last-child,
+html body :is(.classroom-list .data-table, .hr-workspace .student-list-card .data-table, .sa-clean-table) td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+}
+
+html body :is(.classroom-list .data-table, .hr-workspace .student-list-card .data-table, .sa-clean-table) thead th:last-child {
+  background: #f5edd8 !important;
+  z-index: 3;
+}
+
+html body :is(.classroom-list .data-table, .hr-workspace .student-list-card .data-table, .sa-clean-table) tbody td:last-child {
+  background: #fffdf8 !important;
+  box-shadow: -6px 0 12px rgba(92, 70, 28, 0.06);
+}
+
+html body :is(.classroom-list .data-table, .hr-workspace .student-list-card .data-table, .sa-clean-table) tbody tr:hover td:last-child {
+  background: #faf3df !important;
+}
+
+/* 2. Co giãn hợp lý độ rộng cột ở màn Laptop 1280px..1560px (1440×900) để không che khuất Đội ngũ & Trạng thái */
+@media (max-width: 1560px) {
+  html body .classroom-list .data-table {
+    min-width: 900px !important;
+  }
+
+  html body .classroom-list .data-table th:nth-child(1),
+  html body .classroom-list .data-table td:nth-child(1) {
+    min-width: 138px !important;
+  }
+
+  html body .classroom-list .data-table th:nth-child(4),
+  html body .classroom-list .data-table td:nth-child(4) {
+    max-width: 135px;
+  }
+
+  html body .classroom-list .data-table th:nth-child(6),
+  html body .classroom-list .data-table td:nth-child(6) {
+    min-width: 145px !important;
+  }
+
+  html body .classroom-list .data-table th:nth-child(7),
+  html body .classroom-list .data-table td:nth-child(7) {
+    min-width: 180px !important;
+    white-space: normal !important;
+  }
+
+  html body .hr-workspace .student-list-card .data-table {
+    min-width: 940px !important;
+  }
+
+  html body .hr-workspace .student-list-card .data-table th:nth-child(2),
+  html body .hr-workspace .student-list-card .data-table td:nth-child(2) {
+    min-width: 190px !important;
+  }
+
+  html body .hr-workspace .student-list-card .data-table th:nth-child(4),
+  html body .hr-workspace .student-list-card .data-table td:nth-child(4) {
+    min-width: 165px !important;
+  }
+
+  html body .sa-clean-table th,
+  html body .sa-clean-table td {
+    padding: 11px 11px;
+  }
+
+  html body .sa-clean-table td:last-child {
+    min-width: 146px;
+  }
+}
+
+/* 3. Không tách rời đơn vị "/ tháng", "/ năm" khỏi con số doanh thu ARR/MRR (UI-09) */
+.sa-donut-row strong,
+.superadmin-kpi-body strong,
+.sa-nowrap-currency {
+  white-space: nowrap;
+}

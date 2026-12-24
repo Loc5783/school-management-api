@@ -5,6 +5,7 @@ import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import DatePickerInput from '../components/ui/DatePickerInput';
+import SkeletonState from '../components/ui/SkeletonState';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import StudentPagination from '../components/StudentPagination';
 import { GuardDeliveryPanel, GuardEmergencyPanel, GuardReportPanel } from '../components/GuardAdvancedPanels';
@@ -133,6 +134,7 @@ export default function GuardOperations() {
   const [liveScanBanner, setLiveScanBanner] = useState(null);
   const [gatePage, setGatePage] = useState(1);
   const [students, setStudents] = useState([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [searchPage, setSearchPage] = useState(1);
   const [studentPagination, setStudentPagination] = useState({ total: 0, totalPages: 1 });
@@ -203,9 +205,10 @@ export default function GuardOperations() {
   useEffect(() => {
     if (!canOperateGate || activeTab !== 'gate') return;
     let cancelled = false;
+    setStudentsLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const response = await api.get('/guard/students', { params: { search, page: searchPage } });
+        const response = await api.get('/guard/students', { params: { search, page: searchPage, date } });
         if (!cancelled) {
           setStudents(response.data.data || []);
           setStudentPagination(response.data.pagination || { total: 0, totalPages: 1 });
@@ -215,10 +218,12 @@ export default function GuardOperations() {
           setStudents([]);
           setState((old) => ({ ...old, error: error.response?.data?.message || 'Không thể tìm học sinh.' }));
         }
+      } finally {
+        if (!cancelled) setStudentsLoading(false);
       }
-    }, 250);
+    }, 220);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [search, searchPage, canOperateGate, activeTab]);
+  }, [search, searchPage, date, canOperateGate, activeTab]);
 
   const runAction = async (action, success, offlineFallback = null) => {
     if (date !== localDate()) { setState((old) => ({ ...old, error: 'Ngày đã chọn chỉ dùng xem lịch sử. Chọn hôm nay để ghi nhận ca trực.' })); return false; }
@@ -554,7 +559,7 @@ export default function GuardOperations() {
     )}
     <nav className="guard-tabs" aria-label="Nghiệp vụ trực cổng">{tabs.map(([key, label, icon]) => <button type="button" key={key} className={activeTab === key ? 'active' : ''} onClick={() => setActiveTab(key)}><Icon name={icon} size={17} />{label}</button>)}</nav>
 
-    {state.loading && !dashboard ? <div className="inline-loader" style={{ borderRadius: '16px' }}><span className="loading-orb" />Đang tải ca trực...</div> : <>
+    {state.loading && !dashboard ? <SkeletonState label="Đang tải ca trực & nhật ký cổng..." cards={4} rows={4} /> : <>
       {activeTab === 'overview' && <div className="guard-overview">
         <section className="content-card guard-priority-panel"><div className="card-heading"><div><p className="card-kicker">CẢNH BÁO ƯU TIÊN (KHẨN CẤP & NGHIÊM TRỌNG)</p><h2>{priorityCount} sự cố khẩn/nghiêm trọng chờ quản lý tiếp nhận</h2></div><button className="button button-secondary" onClick={() => setActiveTab('incidents')}>Xem sự cố</button></div><div className="guard-priority-list">{priorityCount ? dashboard.priorityIncidents.map((item) => <article key={item._id} className={item.severity}><div><strong>{item.severity === 'emergency' ? 'KHẨN CẤP' : 'NGHIÊM TRỌNG'} · {item.location}</strong><p>{item.description}</p><small>{dateTimeText(item.createdAt)} · {item.reminderCount || 0} lần nhắc</small></div>{isManager && <button className="button button-primary" disabled={state.saving} onClick={() => openInstructionModal(item)}>Tiếp nhận & Chỉ đạo</button>}</article>) : <p>Không có cảnh báo khẩn/nghiêm trọng đang chờ tiếp nhận.</p>}</div></section>
         <section className="guard-metrics">
@@ -678,8 +683,13 @@ export default function GuardOperations() {
           </article>
           <article className="content-card guard-search-panel">
             <div className="card-heading"><div><p className="card-kicker">KIỂM SOÁT CỔNG</p><h2>Tìm học sinh</h2></div></div>
-            <label className="guard-search"><Icon name="search" /><input value={search} onChange={(event) => { setSearch(event.target.value); setSearchPage(1); }} placeholder="Nhập tên (có/không dấu), mã học sinh hoặc mã thẻ..." /></label>
+            <label className="guard-search"><Icon name="search" /><input name="guardStudentSearch" value={search} onChange={(event) => { setSearch(event.target.value); setSearchPage(1); }} placeholder="Nhập tên (có/không dấu), mã học sinh hoặc mã thẻ..." /></label>
             <div className="guard-student-results">
+              {studentsLoading && students.length === 0 ? (
+                <SkeletonState label="Đang tải danh sách học sinh & trạng thái cổng..." cards={0} rows={4} asCard={false} />
+              ) : students.length === 0 ? (
+                <div className="empty-state compact">Không tìm thấy học sinh khớp từ khóa.</div>
+              ) : null}
               {students.map((student) => <article key={student._id} style={{ alignItems: 'flex-start' }}>
                 <span className="student-avatar large">{(student?.fullName || 'H').charAt(0)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>

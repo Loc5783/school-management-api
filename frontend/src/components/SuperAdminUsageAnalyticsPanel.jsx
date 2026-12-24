@@ -580,7 +580,7 @@ export default function SuperAdminUsageAnalyticsPanel({
           <span className="superadmin-kpi-icon amber"><Icon name="grid" size={21} /></span>
           <div className="superadmin-kpi-body">
             <small>DOANH THU TỪ CÁC GÓI ADD-ON</small>
-            <strong>{formatFullVnd(summary.totalAddonArr || 0)} / năm</strong>
+            <strong className="sa-nowrap-currency">{formatFullVnd(summary.totalAddonArr || 0)}&nbsp;/&nbsp;năm</strong>
             <span className="superadmin-kpi-sub">
               Chiếm {summary.totalContractedArr > 0 ? Math.round(((summary.totalAddonArr || 0) / summary.totalContractedArr) * 100) : 0}% tổng ARR (Bếp ăn, Đón trẻ, Chấm công...)
             </span>
@@ -591,7 +591,7 @@ export default function SuperAdminUsageAnalyticsPanel({
           <span className="superadmin-kpi-icon rose"><Icon name="activity" size={21} /></span>
           <div className="superadmin-kpi-body">
             <small>GIÁ TRỊ HỢP ĐỒNG BÌNH QUÂN / TRƯỜNG</small>
-            <strong>{formatFullVnd(summary.avgArrPerPaidSchool || 0)} / năm</strong>
+            <strong className="sa-nowrap-currency">{formatFullVnd(summary.avgArrPerPaidSchool || 0)}&nbsp;/&nbsp;năm</strong>
             <span className="superadmin-kpi-sub">
               {formatInt(rs.activeLoginUsersInRange || 0)} TK đăng nhập ({activeRangeLabel}) · {summary.totalDevices || 0} máy chấm công
             </span>
@@ -827,15 +827,15 @@ export default function SuperAdminUsageAnalyticsPanel({
                           </>
                         ) : (
                           <>
-                            <strong style={{ color: '#15803d', fontSize: 14.5 }}>
-                              {formatFullVnd(bill.contractedArr || bill.netAnnualAmount || 0)} / năm
+                            <strong className="sa-nowrap-currency" style={{ color: '#15803d', fontSize: 14.5 }}>
+                              {formatFullVnd(bill.contractedArr || bill.netAnnualAmount || 0)}&nbsp;/&nbsp;năm
                             </strong>
                             <small>
                               Nền: {formatCompactVnd(bill.coreAnnualAmount)} + Add-on: {formatCompactVnd(bill.addonAnnualAmount)}
                               {bill.discountPercent > 0 ? ` (−${bill.discountPercent}%)` : ''}
                             </small>
-                            <small style={{ color: '#475569' }}>
-                              ~{formatFullVnd(bill.estimatedMrr || 0)} / tháng
+                            <small className="sa-nowrap-currency" style={{ color: '#475569' }}>
+                              ~{formatFullVnd(bill.estimatedMrr || 0)}&nbsp;/&nbsp;tháng
                             </small>
                           </>
                         )}

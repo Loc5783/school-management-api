@@ -9,6 +9,7 @@ import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/KindexaBrandAssets";
 import Icon from "../components/Icon";
 import DatePickerInput from "../components/ui/DatePickerInput";
+import SkeletonState from "../components/ui/SkeletonState";
 import { formatVietnamDate } from "../utils/dateHelpers";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
@@ -87,6 +88,14 @@ const vnDateFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 const today = () => vnDateFormatter.format(new Date());
+const nextSchoolWeekdayYmd = (baseYmd = today()) => {
+  const m = String(baseYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return baseYmd;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
+  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const toSchoolDateKey = (value) => {
   if (!value) return "";
   const raw = String(value).trim();
@@ -219,10 +228,13 @@ export default function ParentPortal() {
     };
   }, []);
   const [leaveNotice, setLeaveNotice] = useState("");
-  const [leaveForm, setLeaveForm] = useState({
-    startDate: today(),
-    endDate: today(),
-    reason: "",
+  const [leaveForm, setLeaveForm] = useState(() => {
+    const defaultSchoolDay = nextSchoolWeekdayYmd(today());
+    return {
+      startDate: defaultSchoolDay,
+      endDate: defaultSchoolDay,
+      reason: "",
+    };
   });
   const selected = useMemo(
     () => students.find((item) => item._id === selectedId),
@@ -352,7 +364,10 @@ export default function ParentPortal() {
       setLeaveNotice(
         "Đã gửi đơn xin nghỉ. Nhà trường sẽ phản hồi sau khi duyệt.",
       );
-      setLeaveForm({ startDate: today(), endDate: today(), reason: "" });
+      setLeaveForm(() => {
+        const defaultSchoolDay = nextSchoolWeekdayYmd(today());
+        return { startDate: defaultSchoolDay, endDate: defaultSchoolDay, reason: "" };
+      });
       await loadChildData();
     } catch (err) {
       setLeaveNoticeTone("error");
@@ -568,11 +583,12 @@ export default function ParentPortal() {
           ))}
         </section>
       )}
-      {state.loading && !selected ? (
-        <div className="inline-loader" style={{ borderRadius: "16px" }}>
-          <span className="loading-orb" />
-          Đang tải thông tin...
-        </div>
+      {state.loading && (!selected || !data.profile) ? (
+        <SkeletonState
+          label="Đang đồng bộ hồ sơ, điểm danh và thực đơn của bé..."
+          cards={3}
+          rows={4}
+        />
       ) : !selected ? (
         <div className="content-card">
           <HoaNangEmptyState
@@ -1400,6 +1416,7 @@ export default function ParentPortal() {
                   Từ ngày
                   <DatePickerInput
                     min={today()}
+                    disableWeekends
                     value={leaveForm.startDate}
                     onChange={(e) => {
                       const nextStart = e.target.value;
@@ -1417,6 +1434,7 @@ export default function ParentPortal() {
                   Đến ngày
                   <DatePickerInput
                     min={leaveForm.startDate || today()}
+                    disableWeekends
                     value={leaveForm.endDate}
                     onChange={(e) => {
                       setLeaveNotice("");

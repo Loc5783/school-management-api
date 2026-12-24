@@ -155,7 +155,16 @@
   background: rgba(255, 255, 255, 0.65);
   color: #475569;
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.45;
+}
+
+.kx-role-empty span {
+  display: block;
+}
+
+.kx-role-empty strong {
+  color: #14532d;
+  font-weight: 800;
 }
 
 .kx-support-chip-list {

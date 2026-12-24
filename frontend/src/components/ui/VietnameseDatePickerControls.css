@@ -1,0 +1,95 @@
+/**
+ * @fileoverview Giao diện mở rộng cho DatePickerInput Tiếng Việt (`UI-01`):
+ * - Ô gõ tay trực tiếp `DD/MM/YYYY` kết hợp nút mở lịch bên phải.
+ * - Bộ chọn nhanh **Tháng** & **Năm** bằng `<select>` ngay trên đầu Popover lịch.
+ * Tách file riêng `<= 120` dòng để giữ `VietnameseDateMonthPicker.css` dưới trần 350 dòng (AGENTS.md §2).
+ */
+
+.kx-vi-picker-trigger.is-editable {
+  padding: 0 6px 0 12px;
+  cursor: text;
+}
+
+.kx-vi-picker-trigger.is-disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  background: #f3f4f0;
+}
+
+html body .kx-vi-picker-direct-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100% !important;
+  height: 41px !important;
+  min-height: 41px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #162419;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+html body .kx-vi-picker-direct-input::placeholder {
+  color: #718072;
+  font-weight: 500;
+}
+
+.kx-vi-picker-cal-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #36523c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kx-vi-picker-cal-btn:hover:not(:disabled) {
+  background: #eef7e8 !important;
+  color: #1f7a3e;
+}
+
+.kx-vi-picker-popover.is-date {
+  width: 304px;
+}
+
+.kx-vi-picker-select-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+html body .kx-vi-picker-select {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 22px 0 8px !important;
+  border-radius: 8px !important;
+  border: 1px solid #d5dec9 !important;
+  background-color: #f8fbf4 !important;
+  color: #14532d !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+  width: auto !important;
+  min-width: 0 !important;
+}
+
+html body .kx-vi-picker-select.is-year {
+  padding-right: 20px !important;
+}

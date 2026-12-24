@@ -346,13 +346,17 @@ export function SaasRevenueBreakdownDonut({
 
         <div className="sa-donut-row sa-donut-net">
           <span>Bình quân doanh thu tháng (MRR sau chiết khấu)</span>
-          <strong style={{ color: '#15803d' }}>{formatFullVnd(estimatedMrr)} / tháng</strong>
+          <strong className="sa-nowrap-currency" style={{ color: '#15803d' }}>
+            {formatFullVnd(estimatedMrr)}&nbsp;/&nbsp;tháng
+          </strong>
         </div>
 
         {potentialTrialArr > 0 && (
           <div className="sa-donut-row" style={{ background: '#FFF5CC', borderColor: '#F3CE6B' }}>
             <span style={{ color: '#784B00', fontWeight: 700 }}>Tiềm năng chuyển đổi từ trường Dùng thử</span>
-            <strong style={{ color: '#92400E' }}>+{formatFullVnd(potentialTrialArr)} / năm</strong>
+            <strong className="sa-nowrap-currency" style={{ color: '#92400E' }}>
+              +{formatFullVnd(potentialTrialArr)}&nbsp;/&nbsp;năm
+            </strong>
           </div>
         )}
       </div>

@@ -92,7 +92,9 @@ export default function EmailDeliverabilityAdvisor({
                 </strong>
                 <span>
                   Hộp thư miễn phí <code>@gmail.com</code> bị giới hạn ~500 thư/ngày, dễ rơi vào mục Spam khi gửi đồng loạt cho nhiều trường và không ký được chính sách <strong>DMARC</strong> theo tên miền thương hiệu. Khuyến nghị chuyển sang{' '}
-                  <code>{assessment.recommendedSenderEmail}</code>.
+                  <span style={{ whiteSpace: 'nowrap' }}>
+                    <code>{assessment.recommendedSenderEmail}</code>.
+                  </span>
                 </span>
               </>
             )}

@@ -137,6 +137,96 @@ export function buildSyntheticPickerEvent({ value, name, id }) {
 }
 
 /**
+ * Kiểm tra chuỗi `YYYY-MM-DD` có rơi vào Thứ Bảy hoặc Chủ Nhật hay không.
+ *
+ * @param {string} ymdValue
+ * @returns {boolean}
+ */
+export function isWeekendYmd(ymdValue) {
+  const match = String(ymdValue || '').trim().match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+  if (!match) return false;
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const dow = d.getDay();
+  return dow === 0 || dow === 6;
+}
+
+/**
+ * Chuẩn hóa chuỗi người dùng gõ tay (`DD/MM/YYYY`, `D/M/YYYY`, `DD-MM-YYYY` hoặc `DDMMYYYY`)
+ * sang `YYYY-MM-DD` nếu là ngày dương lịch hợp lệ; trả về `null` nếu chưa đủ hoặc sai ngày.
+ *
+ * @param {string} rawText
+ * @returns {string | null}
+ */
+export function parseVietnameseTypedDate(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return '';
+  let dayNum;
+  let monthNum;
+  let yearNum;
+
+  const sepMatch = trimmed.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (sepMatch) {
+    dayNum = Number(sepMatch[1]);
+    monthNum = Number(sepMatch[2]);
+    yearNum = Number(sepMatch[3]);
+  } else {
+    const digitsOnly = trimmed.replace(/\D/g, '');
+    if (digitsOnly.length !== 8) return null;
+    dayNum = Number(digitsOnly.slice(0, 2));
+    monthNum = Number(digitsOnly.slice(2, 4));
+    yearNum = Number(digitsOnly.slice(4, 8));
+  }
+
+  if (yearNum < 1900 || yearNum > 2100 || monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) {
+    return null;
+  }
+  const check = new Date(yearNum, monthNum - 1, dayNum);
+  if (
+    check.getFullYear() !== yearNum ||
+    check.getMonth() !== monthNum - 1 ||
+    check.getDate() !== dayNum
+  ) {
+    return null;
+  }
+  return `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+}
+
+/**
+ * Tự động chèn dấu `/` khi người dùng gõ liên tiếp chữ số `DDMMYYYY` mà vẫn cho phép xóa lùi tự nhiên.
+ *
+ * @param {string} nextRaw
+ * @param {string} prevRaw
+ * @returns {string}
+ */
+export function formatTypingDateDraft(nextRaw, prevRaw = '') {
+  const cleaned = String(nextRaw || '').replace(/[^\d/.-]/g, '').slice(0, 10);
+  if (cleaned.length < String(prevRaw || '').length || cleaned.includes('/') || cleaned.includes('-') || cleaned.includes('.')) {
+    return cleaned;
+  }
+  const digits = cleaned.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+/**
+ * Sinh danh sách năm cho menu thả xuống trong lịch (từ `1940` đến `năm hiện tại + 15`).
+ *
+ * @param {number} [activeYear]
+ * @returns {number[]}
+ */
+export function buildPickerYearOptions(activeYear) {
+  const nowYear = Number(getTodayVnYmd().slice(0, 4)) || 2026;
+  const minYear = Math.min(1945, activeYear || nowYear);
+  const maxYear = Math.max(nowYear + 12, activeYear || nowYear);
+  const years = [];
+  for (let y = maxYear; y >= minYear; y -= 1) {
+    years.push(y);
+  }
+  return years;
+}
+
+/**
  * Sinh mảng 42 ô ngày (6 hàng x 7 cột, bắt đầu từ Thứ Hai `T2` đến Chủ Nhật `CN`) cho một tháng.
  *
  * @param {number} year

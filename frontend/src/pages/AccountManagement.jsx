@@ -1689,7 +1689,7 @@ export default function AccountManagement() {
                         </span>
                         <span style={{ fontSize: 12, color: '#166534', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <Icon name="shield" size={13} />
-                          Mã hóa băm một chiều bcrypt (12 vòng)
+                          Mật khẩu được mã hóa bảo mật một chiều
                         </span>
                       </div>
                     )}

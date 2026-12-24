@@ -185,10 +185,12 @@ export default function ClassroomTeacherAssignModal({
 
         <div className="kx-picker-panel">
           <div className="kx-picker-toolbar">
-            <div className="search-box kx-picker-search">
+            <div className="kx-picker-search">
               <Icon name="search" size={17} />
               <input
                 type="text"
+                name="teacherCandidateKeyword"
+                aria-label="Tìm nhanh ứng viên giáo viên"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder="Tìm nhanh theo họ tên, mã nhân viên hoặc @tài khoản..."

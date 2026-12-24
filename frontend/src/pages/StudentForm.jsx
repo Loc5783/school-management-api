@@ -631,7 +631,7 @@ export default function StudentForm() {
           {error && <p className="form-error">{error}</p>}
           <div className="student-form-grid">
             <label>
-              Mã ID học sinh / Máy chấm công (Int)
+              Mã học sinh (Đồng bộ đầu đọc thẻ)
               <input
                 disabled={editing && !manager}
                 maxLength="30"
