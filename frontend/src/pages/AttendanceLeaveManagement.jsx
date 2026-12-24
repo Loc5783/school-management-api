@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
 import { getLeaveRequests, reviewLeaveRequest } from '../api/attendance';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
@@ -100,13 +99,16 @@ export default function AttendanceLeaveManagement() {
         decision: reviewModal.decision,
         reviewNote: reviewNote.trim()
       });
+      const childLabel = /^bé\s+/i.test(String(reviewModal.item.studentName || '').trim())
+        ? reviewModal.item.studentName
+        : `bé ${reviewModal.item.studentName}`;
       setState((prev) => ({
         ...prev,
         error: '',
         notice:
           reviewModal.decision === 'approved'
-            ? `Đã duyệt đơn xin nghỉ của bé ${reviewModal.item.studentName}.`
-            : `Đã từ chối đơn xin nghỉ của bé ${reviewModal.item.studentName}.`
+            ? `Đã duyệt đơn xin nghỉ của ${childLabel}.`
+            : `Đã từ chối đơn xin nghỉ của ${childLabel}.`
       }));
       setReviewModal(null);
       await load(status);
@@ -124,12 +126,6 @@ export default function AttendanceLeaveManagement() {
         canReview
           ? 'Duyệt đơn của phụ huynh gửi lên; hệ thống tự động ghi nhận "Nghỉ có phép" vào bảng điểm danh để khấu trừ tiền ăn đúng quy định.'
           : 'Theo dõi các đơn phụ huynh xin nghỉ cho bé thuộc lớp bạn phụ trách để nắm rõ sĩ số và lý do vắng mặt trong ngày.'
-      }
-      actions={
-        <Link to="/attendance" className="button button-soft-blue">
-          <Icon name="arrowLeft" size={16} />
-          Về Điểm danh lớp
-        </Link>
       }
     >
       <PageBackBar

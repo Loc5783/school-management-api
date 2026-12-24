@@ -106,7 +106,13 @@ const cleanChanges = (body = {}) => {
     };
   }
   if (changes.authorizedPickers != null && (!Array.isArray(changes.authorizedPickers) || changes.authorizedPickers.length > 10 || changes.authorizedPickers.some((item) => !String(item?.fullName || '').trim()))) throw error('Danh sách người được phép đón không hợp lệ');
-  if (changes.authorizedPickers?.some((item) => (item.photoURL && (!/^https?:\/\//i.test(item.photoURL) || String(item.photoURL).length > 1000)) || String(item.vehicleType || '').length > 80 || String(item.vehiclePlate || '').length > 20)) throw error('Ảnh hoặc thông tin phương tiện người đón không hợp lệ');
+  const isValidPickerPhoto = (val) => {
+    const s = String(val || '').trim();
+    if (!s) return true;
+    if (/^https?:\/\//i.test(s) && s.length <= 1000) return true;
+    return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{20,140000}$/i.test(s);
+  };
+  if (changes.authorizedPickers?.some((item) => !isValidPickerPhoto(item.photoURL) || String(item.vehicleType || '').length > 80 || String(item.vehiclePlate || '').length > 20)) throw error('Ảnh hoặc thông tin phương tiện người đón không hợp lệ');
   if (Array.isArray(changes.authorizedPickers)) {
     changes.authorizedPickers = changes.authorizedPickers.map((item) => ({
       ...item,

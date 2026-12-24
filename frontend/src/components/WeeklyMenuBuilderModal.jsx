@@ -601,7 +601,7 @@ export default function WeeklyMenuBuilderModal({
       });
     }
     return conflicts;
-  }, [isOpen, mode, mergedDishes, dishById, menuForm?.days, targetClassIdSet, schoolAllergies, allergenLabels]);
+  }, [isOpen, mode, mergedDishes, dishById, menuForm?.days, menuForm?.menuScope, targetClassIdSet, schoolAllergies, allergenLabels]);
 
   if (!isOpen) return null;
 

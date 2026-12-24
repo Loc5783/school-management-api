@@ -339,11 +339,15 @@ export default function Login() {
               </label>
             </div>
 
-            <label className="login-field">
-              <span>Tên tài khoản, Email hoặc SĐT Phụ huynh</span>
+            <div className="login-field">
+              <label htmlFor="kindexa-login-identifier">
+                <span>Tên tài khoản, Email hoặc SĐT Phụ huynh</span>
+              </label>
               <span className="login-input-wrap">
                 <Icon name="users" size={18} />
                 <input
+                  id="kindexa-login-identifier"
+                  name="username"
                   type="text"
                   autoComplete="username"
                   disabled={loading || Boolean(mfaChallengeToken)}
@@ -356,13 +360,17 @@ export default function Login() {
                   required
                 />
               </span>
-            </label>
+            </div>
 
-            <label className="login-field">
-              <span>Mật khẩu</span>
+            <div className="login-field">
+              <label htmlFor="kindexa-login-password">
+                <span>Mật khẩu</span>
+              </label>
               <span className="login-input-wrap">
                 <Icon name="shield" size={18} />
                 <input
+                  id="kindexa-login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   disabled={loading || Boolean(mfaChallengeToken)}
@@ -384,7 +392,7 @@ export default function Login() {
                   <Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} />
                 </button>
               </span>
-            </label>
+            </div>
 
             <div className="login-options">
               <span style={{ fontSize: '12.3px', color: '#475569', fontWeight: 600 }}>

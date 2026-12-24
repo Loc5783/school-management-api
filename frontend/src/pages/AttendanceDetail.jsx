@@ -508,11 +508,13 @@ export default function AttendanceDetail() {
         });
       }
       await Promise.all([refreshClassAttendanceOnly(), refreshPickupRosterSafe(), refreshClassOverview()]);
-      setNotice({ type: 'success', text: `Đã xác nhận bé ${student.fullName} ra về an toàn.` });
+      const childLabel = /^bé\s+/i.test(String(student.fullName || '').trim()) ? student.fullName : `bé ${student.fullName}`;
+      setNotice({ type: 'success', text: `Đã xác nhận ${childLabel} ra về an toàn.` });
     } catch (err) {
+      const childLabelErr = /^bé\s+/i.test(String(student.fullName || '').trim()) ? student.fullName : `bé ${student.fullName}`;
       setNotice({
         type: 'error',
-        text: err.response?.data?.message || `Không thể xác nhận trả bé ${student.fullName}.`
+        text: err.response?.data?.message || `Không thể xác nhận trả ${childLabelErr}.`
       });
     } finally {
       setStudentBusy(sid, false);
@@ -522,13 +524,14 @@ export default function AttendanceDetail() {
   const handleKanbanUndoCheckout = async (student, rosterItem) => {
     const sid = String(student._id);
     if (!rosterItem?.confirmedPickupId || busyStudentIds[sid]) return;
-    const ok = (await confirmAction(`Hoàn tác trạng thái Đã về của bé ${student.fullName}?`));
+    const childLabel = /^bé\s+/i.test(String(student.fullName || '').trim()) ? student.fullName : `bé ${student.fullName}`;
+    const ok = (await confirmAction(`Hoàn tác trạng thái Đã về của ${childLabel}?`));
     if (!ok) return;
     setStudentBusy(sid, true);
     try {
       await undoHandoverPickup(rosterItem.confirmedPickupId, 'Hoàn tác thao tác trả trẻ trên bảng điểm danh');
       await Promise.all([refreshClassAttendanceOnly(), refreshPickupRosterSafe(), refreshClassOverview()]);
-      setNotice({ type: 'success', text: `Đã hoàn tác trạng thái ra về của bé ${student.fullName}.` });
+      setNotice({ type: 'success', text: `Đã hoàn tác trạng thái ra về của ${childLabel}.` });
     } catch (err) {
       setNotice({
         type: 'error',

@@ -11,6 +11,7 @@ import AppErrorBoundary from './ErrorBoundary';
 import api from '../api/axiosConfig';
 import { getUnreadChat } from '../api/chat';
 import { getPublicSystemMeta } from '../api/multiSchool';
+import { getNotificationsDeduped, invalidateNotificationsDedupCache } from '../api/notifications';
 import { playGentleAttendanceChime } from '../utils/vietnameseHardwareTranslator';
 import {
   getEffectivePosition,
@@ -877,14 +878,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     return () => cancelAnimationFrame(frame);
   }, [location.pathname, location.search, loading]);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (force = false) => {
     if (!isTenantModuleEnabled('notifications', tenant)) {
       setNotifications([]);
       setUnreadCount(0);
       return;
     }
     try {
-      const res = await api.get('/notifications', { params: { limit: 10 } });
+      if (force) invalidateNotificationsDedupCache();
+      const res = await getNotificationsDeduped({ limit: 10 }, { force });
       setNotifications(res.data.data || []);
       setUnreadCount(res.data.unread || 0);
     } catch (err) { console.error('Lỗi lấy thông báo:', err); }
@@ -914,7 +916,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       const now = Date.now();
       if (!force && now - lastPolledAt < 8000) return;
       lastPolledAt = now;
-      if (notificationsEnabled) void loadNotifications();
+      if (notificationsEnabled) void loadNotifications(force);
       // Khi người dùng đang mở trực tiếp màn hình Tin nhắn (/messages), trang đó đã tự đồng bộ hội thoại riêng
       if (chatEnabled && !window.location.pathname.startsWith('/messages')) {
         void loadUnreadChat();

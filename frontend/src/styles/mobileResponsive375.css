@@ -1,0 +1,67 @@
+/**
+ * @fileoverview Tối ưu hiển thị Mobile `375×812`, vùng chạm cảm ứng `>= 40px`,
+ * lưới thao tác tự động co giãn và khoảng đệm đáy Sidebar (`UI-05`, `UI-10`, `UI-12`, `UI-13`, `UI-14`, `UI-17`).
+ * Tách module riêng `<= 180` dòng theo chuẩn AGENTS.md §2 (không nhồi vào index.css).
+ */
+
+/* 1. Chống bóp méo biểu tượng SVG bên trong nút trên mọi màn hình hẹp (UI-05) */
+html body :is(.button, button) > svg {
+  flex-shrink: 0;
+}
+
+/* 2. Khoảng đệm đáy cho danh sách điều hướng Sidebar để mục cuối không chạm dính thẻ tài khoản (UI-17) */
+.sidebar .sidebar-nav {
+  padding-bottom: 24px !important;
+}
+
+/* 3. Lưới Thao tác nhanh Bảo vệ tự động co giãn đều không chừa khoảng trắng bên phải (UI-10) */
+html body .guard-quick-actions > div:last-child {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)) !important;
+  gap: 10px !important;
+}
+
+/* 4. Pill tổng hợp Điểm danh tự động xuống dòng an toàn, không tràn ngang (UI-13) */
+html body .akb-hub-pills {
+  flex-wrap: wrap !important;
+}
+
+/* 5. Nút bật/tắt Bộ lọc nâng cao trên trang Danh sách Học sinh (ẩn trên Desktop, hiện trên Mobile) */
+.student-mobile-filter-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .student-mobile-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 16px 10px;
+  }
+
+  .student-filter-grid.is-mobile-collapsed > :not(.search-box) {
+    display: none !important;
+  }
+
+  /* Vùng chạm tối thiểu >= 40px cho các nút điểm danh & chuyển chế độ xem trên điện thoại (UI-14) */
+  html body :is(.akb-hub-pill, .akb-view-btn, .akb-status-btn, .kx-ts-view-btn) {
+    min-height: 40px !important;
+  }
+
+  html body .student-mobile-filter-toggle {
+    min-height: 40px !important;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* 6. Khử tràn ngang 21px trên thẻ trường nhanh ở màn Mobile 375×812 (UI-12) */
+@media (max-width: 560px) {
+  html body .sa-quick-school-box {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+}

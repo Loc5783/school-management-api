@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import { getSchoolCampuses } from '../api/multiSchool';
 import AppShell from '../components/AppShell';
@@ -116,12 +115,6 @@ export default function AttendanceAbsenceReport() {
     <AppShell
       title="Báo cáo Vắng mặt & Chuyên cần"
       subtitle="Theo dõi số lượt nghỉ không phép, nghỉ có phép và đi muộn của học sinh theo khoảng thời gian."
-      actions={
-        <Link to="/attendance" className="button button-soft-blue">
-          <Icon name="arrowLeft" size={16} />
-          Về Điểm danh lớp
-        </Link>
-      }
     >
       <PageBackBar
         to="/attendance"

@@ -8,6 +8,7 @@ import DatePickerInput from '../components/ui/DatePickerInput';
 import StudentPagination from '../components/StudentPagination';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import AdHocPickerFields from '../components/pickup/AdHocPickerFields';
+import PickerPortraitUploadField from '../components/pickup/PickerPortraitUploadField';
 import {
   EMPTY_ADHOC_PICKER_DRAFT,
   validateAdHocPickerDraft
@@ -41,6 +42,10 @@ const today = () =>
   }).format(new Date());
 
 const dateText = (value) => formatVietnamDate(value, '—');
+const prefixBeName = (rawName = '') => {
+  const clean = String(rawName || '').trim();
+  return /^bé\s+/i.test(clean) ? clean : `bé ${clean}`;
+};
 const statusText = { scheduled: 'Chờ bàn giao', confirmed: 'Đã bàn giao', cancelled: 'Đã hủy' };
 const attendanceBadgeText = {
   present: 'Có mặt',
@@ -237,7 +242,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
         setPickers(Array.isArray(currentStudent?.authorizedPickers) ? currentStudent.authorizedPickers : []);
       }
     }
-  }, [isParent, isGuard, pickupDate, selectedId, activeClassId]);
+  }, [isParent, isGuard, role, classroomId, pickupDate, selectedId, activeClassId]);
 
   const load = useCallback(async () => {
     try {
@@ -387,7 +392,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       const res = await directHandoverPickup(payload);
       setSupplementaryModalStudent(null);
       await Promise.all([loadRoster(activeClassId), loadRecords()]);
-      setState((old) => ({ ...old, success: res.data?.message || `Đã xác nhận trả bé ${rosterItem.fullName}.` }));
+      setState((old) => ({ ...old, success: res.data?.message || `Đã xác nhận trả ${prefixBeName(rosterItem.fullName)}.` }));
     } catch (error) {
       setState((old) => ({
         ...old,
@@ -423,7 +428,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       await loadRoster(activeClassId);
       setState((old) => ({
         ...old,
-        success: `Đã bổ sung điểm danh sáng cho bé ${studentName}. Nút Trả trẻ đã được mở khóa.`
+        success: `Đã bổ sung điểm danh sáng cho ${prefixBeName(studentName)}. Nút Trả trẻ đã được mở khóa.`
       }));
     } catch (error) {
       setState((old) => ({
@@ -439,7 +444,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const handleUndoHandover = async (rosterItem) => {
     if (!rosterItem.confirmedPickupId || handoverStudentId) return;
     const ok = (await confirmAction(
-      `Hoàn tác trạng thái đã đón của bé ${rosterItem.fullName} (do bấm nhầm hoặc cần chọn lại người đón)?`
+      `Hoàn tác trạng thái đã đón của ${prefixBeName(rosterItem.fullName)} (do bấm nhầm hoặc cần chọn lại người đón)?`
     ));
     if (!ok) return;
 
@@ -449,7 +454,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     try {
       const res = await undoHandoverPickup(rosterItem.confirmedPickupId, 'Hoàn tác thao tác trả trẻ tại lớp');
       await Promise.all([loadRoster(activeClassId), loadRecords()]);
-      setState((old) => ({ ...old, success: res.data?.message || `Đã hoàn tác trạng thái đón của bé ${rosterItem.fullName}.` }));
+      setState((old) => ({ ...old, success: res.data?.message || `Đã hoàn tác trạng thái đón của ${prefixBeName(rosterItem.fullName)}.` }));
     } catch (error) {
       setState((old) => ({
         ...old,
@@ -547,7 +552,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     ];
     const ok = await persistPickersImmediately(
       nextPickers,
-      'Đã lưu và gửi nhà trường phê duyệt người đón mới. Bạn có thể đặt lịch hẹn đón ngay bên phải.',
+      'Đã lưu và gửi nhà trường phê duyệt người đón mới. Bạn có thể đặt lịch hẹn đón trong mục Người đón hôm nay.',
       true
     );
     if (ok) {
@@ -1116,7 +1121,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   placeholder="Nhập 12 số hoặc 4 số cuối CCCD"
                 />
               </label>
-              <label>URL ảnh nhận diện (tùy chọn)<input type="url" value={pickerForm.photoURL} maxLength="1000" onChange={(event) => setPickerForm({ ...pickerForm, photoURL: event.target.value })} placeholder="https://..." /></label>
+              <PickerPortraitUploadField
+                photoURL={pickerForm.photoURL}
+                disabled={state.saving}
+                onChange={(nextPhoto) => setPickerForm({ ...pickerForm, photoURL: nextPhoto })}
+              />
               <label>
                 Phương tiện
                 <select value={pickerForm.vehicleType} onChange={(event) => setPickerForm({ ...pickerForm, vehicleType: event.target.value })}>
@@ -1133,7 +1142,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 </button>
               </div>
               <p className="pickup-add-help" style={{ gridColumn: '1 / -1' }}>
-                Lưu 1 chạm lên hệ thống. Trong thời gian chờ nhà trường duyệt hồ sơ, bạn vẫn có thể chọn người đón này để báo lịch đón ngay bên phải (Giáo viên &amp; Bảo vệ sẽ đối chiếu CCCD gốc khi bàn giao bé).
+                Lưu 1 chạm lên hệ thống. Trong thời gian chờ nhà trường duyệt hồ sơ, bạn vẫn có thể chọn người đón này ở khung <strong>Người đón hôm nay</strong> để báo lịch đón (Giáo viên &amp; Bảo vệ sẽ đối chiếu CCCD gốc khi bàn giao bé).
               </p>
             </div>
           </article>

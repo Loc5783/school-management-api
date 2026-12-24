@@ -5,11 +5,34 @@ const superAdminHeaders = () => {
   return superToken ? { Authorization: `Bearer ${superToken}` } : {};
 };
 
+const SHORT_DEDUP_TTL_MS = 2500;
+const shortDedupMap = new Map();
+const runShortDedupGet = (cacheKey, fetcher) => {
+  const now = Date.now();
+  const cached = shortDedupMap.get(cacheKey);
+  if (cached && (cached.inFlight || now - cached.at < SHORT_DEDUP_TTL_MS)) {
+    return cached.promise;
+  }
+  const p = fetcher()
+    .then((res) => {
+      shortDedupMap.set(cacheKey, { promise: Promise.resolve(res), at: Date.now(), inFlight: false });
+      return res;
+    })
+    .catch((err) => {
+      shortDedupMap.delete(cacheKey);
+      throw err;
+    });
+  shortDedupMap.set(cacheKey, { promise: p, at: now, inFlight: true });
+  return p;
+};
+
 // API công khai nhẹ cho toàn hệ thống (System Banner lọc đúng theo mã trường nếu có, Thương hiệu & Tham số chuẩn)
 export const getPublicSystemMeta = (schoolCode) =>
-  api.get('/multi-school/public-meta', {
-    params: schoolCode ? { schoolCode } : undefined
-  });
+  runShortDedupGet(`public-meta::${schoolCode || ''}`, () =>
+    api.get('/multi-school/public-meta', {
+      params: schoolCode ? { schoolCode } : undefined
+    })
+  );
 
 // API dành cho Admin Tổng Hệ thống Đa Trường (SuperAdmin)
 export const loginSuperAdmin = (data) => api.post('/multi-school/login', data);
@@ -43,9 +66,13 @@ export const getSuperAdminSchools = (params = {}) =>
 export const checkSuperAdminAccountAvailability = (params = {}) =>
   api.get('/multi-school/accounts/check-availability', { params, headers: superAdminHeaders() });
 export const getSuperAdminDuplicateAccounts = () =>
-  api.get('/multi-school/accounts/duplicates', { headers: superAdminHeaders() });
-export const separateSuperAdminDuplicateAccounts = (data = { dryRun: false }) =>
-  api.post('/multi-school/accounts/duplicates/separate', data, { headers: superAdminHeaders() });
+  runShortDedupGet('sa-dup-accounts', () =>
+    api.get('/multi-school/accounts/duplicates', { headers: superAdminHeaders() })
+  );
+export const separateSuperAdminDuplicateAccounts = (data = { dryRun: false }) => {
+  shortDedupMap.delete('sa-dup-accounts');
+  return api.post('/multi-school/accounts/duplicates/separate', data, { headers: superAdminHeaders() });
+};
 export const searchSuperAdminSchoolsLookup = (params = {}) =>
   api.get('/multi-school/schools/lookup', { params, headers: superAdminHeaders() });
 export const getSuperAdminGrowthReport = (range = '12m', includeDemo = false) =>

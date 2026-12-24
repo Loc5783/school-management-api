@@ -1205,7 +1205,7 @@ export default function Messages() {
                   onChange={(event) => setDraft(event.target.value)}
                   placeholder={
                     isTeacher
-                      ? `Nhập lời nhắn gửi ${selected.otherUser?.profile?.fullName || 'Phụ huynh'} về bé ${selected.student?.fullName || ''} (Enter để gửi)...`
+                      ? `Nhập lời nhắn gửi ${selected.otherUser?.profile?.fullName || 'Phụ huynh'} về ${/^bé\s+/i.test(String(selected.student?.fullName || '').trim()) ? selected.student.fullName : `bé ${selected.student?.fullName || ''}`} (Enter để gửi)...`
                       : `Nhập lời nhắn gửi ${selected.otherUser?.profile?.fullName || 'Cô giáo'} (Enter để gửi, Shift+Enter xuống dòng)...`
                   }
                   aria-label="Nội dung tin nhắn"
@@ -1236,13 +1236,15 @@ export default function Messages() {
                 </span>
                 <h2>{isTeacher ? 'Chọn Phụ huynh để nhắn tin' : 'Chọn Giáo viên lớp của bé'}</h2>
                 <p>
-                  {contacts.length > 0
-                    ? 'Bấm vào liên hệ bên dưới để mở ngay hội thoại 1-1.'
-                    : 'Danh bạ tự động hiển thị khi học sinh trong lớp đã gắn tài khoản Phụ huynh.'}
+                  {activeTab === 'contacts'
+                    ? 'Bấm chọn một liên hệ trong cột Danh bạ bên trái để mở khung trò chuyện riêng 1-1.'
+                    : contacts.length > 0
+                      ? 'Bấm vào liên hệ bên dưới để mở ngay hội thoại 1-1.'
+                      : 'Danh bạ tự động hiển thị khi học sinh trong lớp đã gắn tài khoản Phụ huynh.'}
                 </p>
               </div>
 
-              {contacts.length > 0 ? (
+              {activeTab === 'contacts' ? null : contacts.length > 0 ? (
                 <div className="hn-launchpad-contacts-wrap">
                   <div className="hn-launchpad-section-head">
                     <strong>

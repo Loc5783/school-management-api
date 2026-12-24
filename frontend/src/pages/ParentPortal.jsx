@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axiosConfig";
+import { getNotificationsDeduped } from "../api/notifications";
 import { cancelLeaveRequest, createLeaveRequest, getLeaveRequests } from "../api/attendance";
 import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/KindexaBrandAssets";
@@ -202,6 +203,7 @@ export default function ParentPortal() {
     leaves: [],
     announcements: [],
     notifications: [],
+    unreadNotificationTotal: 0,
     profileChangeRequests: [],
   });
   const [state, setState] = useState({ loading: true, error: "" });
@@ -317,8 +319,8 @@ export default function ParentPortal() {
             }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
         hasNotifications
-          ? api.get("/notifications", { params: { limit: 8 } }).catch(handleSubApiError)
-          : Promise.resolve({ data: { data: [] } }),
+          ? getNotificationsDeduped({ limit: 10 }).catch(handleSubApiError)
+          : Promise.resolve({ data: { data: [], unread: 0 } }),
         hasFeedback
           ? api.get("/student-profile-change-requests", { params: { studentId: selected._id, limit: 10 } }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
@@ -334,6 +336,10 @@ export default function ParentPortal() {
         leaves,
         announcements: announcementRes.data.data || [],
         notifications: notificationRes.data.data || [],
+        unreadNotificationTotal: Number(
+          notificationRes.data?.unread ??
+            (notificationRes.data?.data || []).filter((item) => !item.isRead).length
+        ),
         profileChangeRequests: profileRequestRes.data.data || [],
       });
       setPartialLoadWarning(hasSubSectionFailure);
@@ -493,6 +499,10 @@ export default function ParentPortal() {
     (item) => item.dueDate && toSchoolDateKey(item.dueDate) < todayKey,
   );
   const unreadNotifications = data.notifications.filter((item) => !item.isRead);
+  const unreadNotificationCount = Math.max(
+    Number(data.unreadNotificationTotal || 0),
+    unreadNotifications.length
+  );
   const menuForToday = useMemo(() => {
     const days = currentWeekMenu?.days || [];
     const byDate = days.find((day) => toSchoolDateKey(day.date) === todayKey);
@@ -510,7 +520,7 @@ export default function ParentPortal() {
     ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} phiếu thu học phí quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
     ...(hasFinance && !overdueInvoices.length && inDueInvoices.length ? [{ type: "finance", icon: "money", title: `Phiếu báo học phí kỳ ${inDueInvoices[0].period}`, detail: `Cần nộp ${money(inDueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))} (hạn ${dateText(inDueInvoices[0].dueDate)}).`, tab: "finance" }] : []),
     ...(hasAttendance && pendingLeaves.length ? [{ type: "leave", icon: "calendar", title: `${pendingLeaves.length} đơn xin nghỉ đang chờ duyệt`, detail: "Nhà trường sẽ phản hồi sau khi xét duyệt.", tab: "leave" }] : []),
-    ...(hasNotifications && unreadNotifications.length ? [{ type: "notification", icon: "bell", title: `${unreadNotifications.length} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: unreadNotifications[0]?.type === "finance" && hasFinance ? "finance" : hasClassAnnouncements ? "announcements" : "profile" }] : []),
+    ...(hasNotifications && unreadNotificationCount > 0 ? [{ type: "notification", icon: "bell", title: `${unreadNotificationCount} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: unreadNotifications[0]?.type === "finance" && hasFinance ? "finance" : hasClassAnnouncements ? "announcements" : "profile" }] : []),
   ];
   return (
     <AppShell

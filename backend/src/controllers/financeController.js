@@ -1212,12 +1212,13 @@ const createBulkTuitionFees = async (req, res) => {
         }
 
         const skippedCount = students.length - result.length;
+        const invoicedClassCount = new Set(result.map((r) => String(r.classroomId))).size || classrooms.length;
         const notifNote = notificationSummary
             ? ` · Đã gửi ${notificationSummary.notifications} thông báo tới Phụ huynh.`
             : '';
 
         res.status(201).json({
-            message: `Tạo hóa đơn thành công cho ${result.length} học sinh${applyToAll ? ` thuộc ${classrooms.length} lớp` : ''}${skippedCount > 0 ? ` (bỏ qua ${skippedCount} bé đã có phiếu thu)` : ''}${notifNote}`,
+            message: `Tạo hóa đơn thành công cho ${result.length} học sinh${applyToAll ? ` thuộc ${invoicedClassCount} lớp` : ''}${skippedCount > 0 ? ` (bỏ qua ${skippedCount} bé đã có phiếu thu)` : ''}${notifNote}`,
             data: result,
             skippedExistingCount: skippedCount,
             ...(notificationSummary ? { notificationSummary } : {})

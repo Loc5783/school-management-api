@@ -14,6 +14,7 @@ import './styles/scrollbars.css';
 import './styles/parentWorkspace.css';
 import './styles/buttonEdgeAlignment.css';
 import './styles/tableResponsive1440.css';
+import './styles/mobileResponsive375.css';
 import './styles/productionGlobalUiPolish.css';
 import App from './App.jsx';
 import AppErrorBoundary from './components/ErrorBoundary.jsx';

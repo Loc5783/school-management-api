@@ -283,7 +283,7 @@ export default function LegalComplianceModal({
                     Giáo viên phụ trách lớp, Y tế và Bếp ăn bán trú nhằm phòng ngừa rủi ro dị ứng suất ăn và sơ cứu kịp thời cho trẻ.
                   </li>
                   <li>
-                    <strong>Thông tin người được ủy quyền đón trẻ (QR/OTP):</strong> Dùng duy nhất để xác minh nhân thân bàn giao trẻ an toàn
+                    <strong>Thông tin người được ủy quyền đón trẻ (Họ tên, SĐT &amp; CCCD đối chiếu):</strong> Dùng duy nhất để xác minh nhân thân bàn giao trẻ an toàn
                     tại cổng và lớp học.
                   </li>
                 </ul>

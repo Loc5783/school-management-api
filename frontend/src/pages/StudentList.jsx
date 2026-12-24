@@ -48,6 +48,7 @@ export default function StudentList() {
   }));
 
   const [campusesList, setCampusesList] = useState([]);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1, limit: PAGE_SIZE });
   const [state, setState] = useState({ loading: true, initialized: false, error: '' });
@@ -311,10 +312,23 @@ export default function StudentList() {
           canManageCampuses={role === 'admin'}
           compact
         />
-        <div className="student-filter-grid">
+        <div className="student-mobile-filter-bar">
+          <button
+            type="button"
+            className="button button-secondary student-mobile-filter-toggle"
+            onClick={() => setShowMobileFilters((v) => !v)}
+          >
+            <Icon name="filter" size={16} />
+            <span>
+              {showMobileFilters ? 'Thu gọn bộ lọc nâng cao' : 'Bộ lọc nâng cao (Khối tuổi, Lớp, Trạng thái)'}
+            </span>
+          </button>
+        </div>
+        <div className={`student-filter-grid ${showMobileFilters ? 'is-mobile-open' : 'is-mobile-collapsed'}`}>
           <label className="search-box">
             <Icon name="search" size={18} />
             <input
+              name="studentSearch"
               value={filters.search}
               onChange={(e) => change('search', e.target.value)}
               placeholder="Tìm theo tên, mã HS hoặc mã định danh..."

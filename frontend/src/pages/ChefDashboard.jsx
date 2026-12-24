@@ -749,7 +749,9 @@ export default function ChefDashboard() {
                     </Link>
                   </div>
                   <div className="chef-menu-list">
-                    {plan.classBreakdown?.map((item) => {
+                    {(plan.classBreakdown || [])
+                      .filter((item) => Number(item.totalEnrolledStudents || 0) > 0 || Number(item.recommendedServings || 0) > 0)
+                      .map((item) => {
                       const menu = menuByClass.get(String(item.classroomId));
                       const day =
                         menu?.status === 'published'
@@ -809,6 +811,27 @@ export default function ChefDashboard() {
                         </article>
                       );
                     })}
+                    {(() => {
+                      const emptyMenuClasses = (plan.classBreakdown || []).filter(
+                        (item) => Number(item.totalEnrolledStudents || 0) === 0 && Number(item.recommendedServings || 0) === 0
+                      );
+                      if (!emptyMenuClasses.length) return null;
+                      return (
+                        <div
+                          style={{
+                            padding: '10px 14px',
+                            borderRadius: 10,
+                            background: '#F8FAFC',
+                            border: '1px dashed #CBD5E1',
+                            fontSize: 12.5,
+                            color: '#64748B'
+                          }}
+                        >
+                          Đã thu gọn {emptyMenuClasses.length} lớp chưa có học sinh / 0 suất nấu hôm nay:{' '}
+                          <strong>{emptyMenuClasses.map((c) => c.className).join(', ')}</strong>.
+                        </div>
+                      );
+                    })()}
                   </div>
                 </section>
               </div>

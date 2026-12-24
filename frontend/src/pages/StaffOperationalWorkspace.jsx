@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
+import { getNotificationsDeduped } from '../api/notifications';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import {
   getEffectivePosition,
@@ -129,7 +130,7 @@ export default function StaffOperationalWorkspace() {
     let alive = true;
     Promise.allSettled([
       hasHr ? api.get('/hr/my-staffing', { params: { date: today } }) : Promise.resolve(null),
-      hasNotifications ? api.get('/notifications', { params: { limit: 5 } }) : Promise.resolve(null)
+      hasNotifications ? getNotificationsDeduped({ limit: 10 }) : Promise.resolve(null)
     ]).then(([staffingRes, noticeRes]) => {
       if (!alive) return;
       if (staffingRes.status === 'fulfilled' && staffingRes.value) {
@@ -140,7 +141,7 @@ export default function StaffOperationalWorkspace() {
         });
       }
       if (noticeRes.status === 'fulfilled' && noticeRes.value) {
-        setNotices(noticeRes.value.data?.data || []);
+        setNotices((noticeRes.value.data?.data || []).slice(0, 5));
       }
       setLoading(false);
     });

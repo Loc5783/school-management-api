@@ -62,7 +62,10 @@ export default function TimesheetDayDetailTable({
   isPersonalView = false,
   onChanged
 }) {
-  const [viewMode, setViewMode] = useState(isPersonalView ? 'calendar' : 'list'); // 'list' | 'calendar'
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) return 'list';
+    return isPersonalView ? 'calendar' : 'list';
+  }); // 'list' | 'calendar'
   const [showAllDays, setShowAllDays] = useState(false);
   const [editingDay, setEditingDay] = useState(null);
   const [editForm, setEditForm] = useState({ checkInTime: '07:30', checkOutTime: '17:00', reason: '' });

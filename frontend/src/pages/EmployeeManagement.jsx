@@ -596,7 +596,7 @@ export default function EmployeeManagement() {
     } finally {
       setLoading(false);
     }
-  }, [canManageHr, canApproveTimekeeping, hasTimekeeping]);
+  }, [canManageHr, canReviewHr, canApproveTimekeeping, hasTimekeeping]);
 
   useEffect(() => { load(); }, [load]);
 
