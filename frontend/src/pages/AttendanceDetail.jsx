@@ -28,8 +28,8 @@ import {
   AbsentStudentCard
 } from '../components/AttendanceKanbanComponents';
 import AttendanceWorkspaceHeader from '../components/attendance/AttendanceWorkspaceHeader';
+import AttendanceListViewRow from '../components/attendance/AttendanceListViewRow';
 import StudentAttendanceHistoryModal from '../components/attendance/StudentAttendanceHistoryModal';
-import { MORNING_AND_LATE_NOTE_CHIPS, formatClockInputHHMM } from '../utils/attendanceKanbanHelpers';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import '../styles/attendanceKanban.css';
@@ -1228,175 +1228,26 @@ export default function AttendanceDetail() {
               <section className="content-card roster-card">
                 <div className="roster-list">
                   {visibleListRows.slice((currentPage - 1) * 10, currentPage * 10).map((student, index) => {
-                    const record = attendanceMap[student._id] || {};
-                    const currentStatus = record.status || null;
-                    const checkInClock = formatClockTime(record.checkInTime);
-                    const checkOutClock = formatClockTime(record.checkOutTime);
-                    const methodBadge =
-                      record.attendanceMethod === 'card'
-                        ? 'Thẻ từ'
-                        : record.attendanceMethod === 'face'
-                          ? 'Máy chấm công'
-                          : '';
-
+                    const sid = String(student._id);
                     return (
-                      <article className="student-row" key={student._id}>
-                        <span className="row-number">
-                          {String((currentPage - 1) * 10 + index + 1).padStart(2, '0')}
-                        </span>
-                        <span className="student-avatar large">{student.fullName.charAt(0)}</span>
-                        <div className="student-details">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong>{student.fullName}</strong>
-                            {student.nickname && (
-                              <span style={{ fontSize: 12, fontWeight: 700, color: '#1B6B32' }}>
-                                ({student.nickname})
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openStudentHistory(student)}
-                              style={{
-                                border: '1px solid #D9CEB4',
-                                background: '#FFFDF6',
-                                color: '#237B3D',
-                                borderRadius: 999,
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                padding: '1px 8px',
-                                cursor: 'pointer'
-                              }}
-                              title="Xem lịch sử điểm danh của bé"
-                            >
-                              Lịch sử
-                            </button>
-                          </div>
-                          <small>
-                            {student.gender === 'female' ? 'Nữ' : 'Nam'} · {student.studentCode}
-                            {(methodBadge || checkInClock || checkOutClock || record.pickerName) && (
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  marginLeft: 8,
-                                  padding: '1px 7px',
-                                  borderRadius: 999,
-                                  background: methodBadge ? '#EFFBD9' : '#FAF3DF',
-                                  border: '1px solid #BCE784',
-                                  color: '#1B6B32',
-                                  fontWeight: 700,
-                                  fontSize: 11.5
-                                }}
-                              >
-                                {methodBadge || 'Giờ lớp'}
-                                {checkInClock ? ` · Đến ${checkInClock}` : ''}
-                                {checkOutClock ? ` · Về ${checkOutClock}` : ''}
-                                {record.pickerName ? ` (${record.pickerName})` : ''}
-                              </span>
-                            )}
-                          </small>
-                        </div>
-                        <div className="status-controls">
-                          {statuses.map((status) => (
-                            <button
-                              key={status.value}
-                              type="button"
-                              onClick={() =>
-                                updateRecord(student._id, {
-                                  status: status.value,
-                                  ...(['present', 'late'].includes(status.value) && !record.checkInTime
-                                    ? { checkInTime: new Date().toISOString() }
-                                    : {})
-                                })
-                              }
-                              className={`status-option ${status.value} ${currentStatus === status.value ? 'selected' : ''}`}
-                            >
-                              {status.short}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="student-row-note-col">
-                          {currentStatus === 'late' && (
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                marginBottom: 5,
-                                padding: '4px 8px',
-                                borderRadius: 8,
-                                background: '#FFFBEB',
-                                border: '1px solid #FCD34D',
-                                fontSize: 12
-                              }}
-                            >
-                              <strong style={{ color: '#92400E' }}>Đi muộn · Giờ đến:</strong>
-                              <input
-                                type="time"
-                                aria-label={`Giờ đến muộn của ${student.fullName}`}
-                                value={formatClockInputHHMM(record.checkInTime)}
-                                onChange={(e) => {
-                                  const iso = buildVietnamCheckInIso(attendDate, e.target.value);
-                                  if (iso) {
-                                    updateRecord(student._id, { checkInTime: iso });
-                                  }
-                                }}
-                                style={{
-                                  padding: '2px 6px',
-                                  borderRadius: 6,
-                                  border: '1px solid #D97706',
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  color: '#92400E',
-                                  background: '#FFFFFF'
-                                }}
-                              />
-                            </div>
-                          )}
-                          <input
-                            className="note-input"
-                            value={record.note || ''}
-                            maxLength={500}
-                            onChange={(event) => updateRecord(student._id, { note: event.target.value })}
-                            placeholder={
-                              currentStatus === 'late'
-                                ? 'Nhập lý do đi muộn & ghi chú sức khỏe đầu ngày...'
-                                : 'Ghi chú sức khỏe đầu ngày / dặn dò...'
-                            }
-                            style={
-                              currentStatus === 'late'
-                                ? { borderColor: '#F59E0B', background: '#FFFDF5' }
-                                : undefined
-                            }
-                          />
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {MORNING_AND_LATE_NOTE_CHIPS.map((chip) => {
-                              const activeChip = String(record.note || '').includes(chip);
-                              return (
-                                <button
-                                  key={chip}
-                                  type="button"
-                                  onClick={() => toggleQuickChip(student._id, chip)}
-                                  style={{
-                                    border: `1px solid ${activeChip ? '#22C55E' : '#E5D9BE'}`,
-                                    background: activeChip ? '#DCFCE7' : '#FAF2DD',
-                                    color: activeChip ? '#14532D' : '#4B5E51',
-                                    fontWeight: activeChip ? 700 : 500,
-                                    fontSize: 11,
-                                    borderRadius: 6,
-                                    padding: '1px 6px',
-                                    cursor: 'pointer'
-                                  }}
-                                >
-                                  {activeChip ? `✓ ${chip}` : `+${chip}`}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </article>
+                      <AttendanceListViewRow
+                        key={sid}
+                        rowNumber={(currentPage - 1) * 10 + index + 1}
+                        student={student}
+                        record={attendanceMap[sid] || {}}
+                        rosterItem={pickupRosterMap[sid]}
+                        statuses={statuses}
+                        attendDate={attendDate}
+                        isToday={isToday}
+                        hasPickups={hasPickups}
+                        busy={Boolean(busyStudentIds[sid])}
+                        onUpdateRecord={updateRecord}
+                        onToggleQuickChip={toggleQuickChip}
+                        onBuildVietnamCheckInIso={buildVietnamCheckInIso}
+                        onOpenHistory={openStudentHistory}
+                        onCheckoutStudent={handleKanbanCheckoutStudent}
+                        onUndoCheckout={handleKanbanUndoCheckout}
+                      />
                     );
                   })}
                 </div>

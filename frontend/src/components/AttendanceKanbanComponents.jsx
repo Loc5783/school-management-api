@@ -546,7 +546,7 @@ export function PresentStudentCard({
             <button
               type="button"
               className="akb-picker-chip selected"
-              disabled={selectedPickerKey === '__custom__' && Boolean(validateAdHocPickerDraft(adHocDraft))}
+              disabled={busy}
               onClick={submitHandover}
             >
               ✓ Xác nhận trả trẻ

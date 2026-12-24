@@ -77,8 +77,8 @@ const hasWordMatch = (haystackLower, haystackAscii, alias) => {
     return new RegExp(`${boundary}${escapeRegex(aliasLower)}${endBoundary}`, 'i').test(haystackLower);
   }
   const target = /^[a-z0-9_ ]+$/.test(aliasLower) ? haystackAscii : haystackLower;
-  // Tránh khớp từ đơn ngắn không dấu 'ca' / 'so' / 'oc' / 'me' dễ đụng âm tiết tiếng Việt khác
-  if (['ca', 'so', 'oc', 'me'].includes(aliasLower)) {
+  // Tránh khớp từ đơn không dấu 'ca' / 'so' / 'oc' / 'me' / 'trung' dễ đụng âm tiết tiếng Việt khác (VD: "thanh trùng", "tiệt trùng" != "trứng")
+  if (['ca', 'so', 'oc', 'me', 'trung'].includes(aliasLower)) {
     return new RegExp(`${boundary}${escapeRegex(alias)}${endBoundary}`, 'i').test(haystackLower);
   }
   return new RegExp(`${boundary}${escapeRegex(aliasLower)}${endBoundary}`, 'i').test(target);
@@ -190,21 +190,81 @@ const formatSingleAllergyDisplay = (entry, options = {}) => {
  * @param {{ includeSeverity?: boolean }} [options]
  * @returns {Array<string>}
  */
+const GENERIC_GROUP_LABEL_ASCII_TO_CODE = Object.freeze({
+  gluten: 'gluten',
+  'gluten / lua mi': 'gluten',
+  'lua mi': 'gluten',
+  crustacean: 'crustacean',
+  'giap xac': 'crustacean',
+  fish: 'fish',
+  ca: 'fish',
+  egg: 'egg',
+  trung: 'egg',
+  milk: 'milk',
+  sua: 'milk',
+  'sua bo': 'milk',
+  'sua bo / lactose': 'milk',
+  peanut: 'peanut',
+  'dau phong': 'peanut',
+  'dau phong / lac': 'peanut',
+  soy: 'soy',
+  'dau nanh': 'soy',
+  sesame: 'sesame',
+  me: 'sesame',
+  'me / vung': 'sesame',
+  tree_nut: 'tree_nut',
+  'hat cay': 'tree_nut',
+  mollusc: 'mollusc',
+  'nhuyen the': 'mollusc'
+});
+
 const formatStudentAllergyLabels = (studentOrAllergies, options = {}) => {
   const studentObj = Array.isArray(studentOrAllergies)
     ? { allergies: studentOrAllergies }
     : (studentOrAllergies || {});
   const effective = getEffectiveStudentAllergies(studentObj);
-  const seen = new Set();
-  const result = [];
+
+  // Bước 1: Thu thập các nhóm dị nguyên đã được bao phủ bởi dòng khai báo nguyên văn chi tiết của Phụ huynh
+  const coveredByDetailedEntry = new Set();
+  const staged = [];
 
   for (const item of effective) {
     const formatted = formatSingleAllergyDisplay(item, options);
     if (!formatted) continue;
-    const dedupKey = stripVietnameseDiacritics(formatted);
+
+    const obj = typeof item === 'string' ? { allergen: item } : (item || {});
+    const rawAllergen = cleanDeclarationString(obj.allergen);
+    const rawNote = cleanDeclarationString(obj.note);
+    const cleanNote = isNegativeHealthValue(rawNote) ? '' : rawNote;
+    const asciiAllergen = stripVietnameseDiacritics(rawAllergen);
+    const genericGroupCode = !cleanNote ? (GENERIC_GROUP_LABEL_ASCII_TO_CODE[asciiAllergen] || '') : '';
+    const isGenericGroupOnly = Boolean(genericGroupCode);
+
+    if (!isGenericGroupOnly) {
+      const verbatimGroups = resolveAllergenGroups(`${rawAllergen} ${cleanNote}`.trim());
+      for (const g of verbatimGroups) {
+        coveredByDetailedEntry.add(g);
+      }
+    }
+
+    staged.push({
+      formatted,
+      isGenericGroupOnly,
+      genericGroupCode
+    });
+  }
+
+  // Bước 2: Bỏ các nhãn nhóm đơn lẻ bị trùng lặp khi dòng nguyên văn chi tiết đã gắn kèm [Nhóm: ...] tương ứng
+  const seen = new Set();
+  const result = [];
+  for (const entry of staged) {
+    if (entry.isGenericGroupOnly && coveredByDetailedEntry.has(entry.genericGroupCode)) {
+      continue;
+    }
+    const dedupKey = stripVietnameseDiacritics(entry.formatted);
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);
-    result.push(formatted);
+    result.push(entry.formatted);
   }
   return result;
 };

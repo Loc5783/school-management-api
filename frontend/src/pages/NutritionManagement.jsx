@@ -19,6 +19,7 @@ import DatePickerInput from '../components/ui/DatePickerInput';
 import SkeletonState from '../components/ui/SkeletonState';
 import { formatVietnamDate } from '../utils/dateHelpers';
 import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
+import TeacherMealAllergyBanner from '../components/nutrition/TeacherMealAllergyBanner';
 import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import {
   MIN_SELF_APPROVAL_REASON_LENGTH,
@@ -3045,58 +3046,7 @@ export default function NutritionManagement() {
 
             {/* Khung lưu ý dị ứng & bệnh lý nổi bật dành riêng cho Giáo viên đứng lớp */}
             {isRegularTeacher && selectedClassId && classrooms.length > 0 && (
-              <section
-                style={{
-                  padding: '14px 18px',
-                  borderRadius: 14,
-                  border: teacherClassAlerts.length > 0 ? '1.5px solid #f59e0b' : '1.5px solid #34d399',
-                  background: teacherClassAlerts.length > 0 ? '#fffbeb' : '#ecfdf5',
-                  color: '#0f172a'
-                }}
-              >
-                {teacherClassAlerts.length > 0 ? (
-                  <>
-                    <strong style={{ display: 'block', fontSize: 15, color: '#92400e', marginBottom: 8 }}>
-                      LƯU Ý KHI CHIA SUẤT ĂN — Lớp có {teacherClassAlerts.length} học sinh dị ứng / bệnh lý cần chú ý:
-                    </strong>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {teacherClassAlerts.map((al) => {
-                        const allergenText = (al.allergies || [])
-                          .map((a) => ALLERGEN_LABELS[a.allergen] || a.allergen)
-                          .filter(Boolean)
-                          .join(', ');
-                        return (
-                          <span
-                            key={al.studentId}
-                            style={{
-                              padding: '6px 12px',
-                              borderRadius: 9,
-                              background: '#FFFDF7',
-                              border: '1.5px solid #fbbf24',
-                              fontSize: 14,
-                              fontWeight: 700,
-                              color: '#0f172a'
-                            }}
-                          >
-                            <span style={{ color: '#b91c1c' }}>{al.studentName}:</span>{' '}
-                            {[
-                              allergenText ? `Dị ứng ${allergenText}` : '',
-                              al.dietarySummary ? `Chế độ ăn: ${al.dietarySummary}` : '',
-                              al.medicalNote ? `Lưu ý y tế: ${al.medicalNote}` : ''
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </>
-                ) : (
-                  <strong style={{ fontSize: 14.5, color: '#065f46' }}>
-                    ✓ Lớp hiện không có học sinh nào khai báo dị ứng thực phẩm hay kiêng khem đặc biệt.
-                  </strong>
-                )}
-              </section>
+              <TeacherMealAllergyBanner alerts={teacherClassAlerts} />
             )}
 
             {/* Tóm tắt tách bạch rõ Trẻ Dị ứng thực phẩm vs Trẻ Chế độ ăn kiêng / Độ mềm riêng + Bảng Tổng quan theo Lớp */}
