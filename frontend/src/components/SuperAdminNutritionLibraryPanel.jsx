@@ -6,6 +6,7 @@ import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
+import PlatformMenuTemplateListSection from './nutrition/PlatformMenuTemplateListSection';
 import { NUTRITION_LEGAL_DOCUMENTS_CLIENT } from '../utils/nutritionAnalytics';
 import {
   getPlatformNutritionLibrary,
@@ -16,6 +17,7 @@ import {
   createPlatformMenuTemplate,
   autoGeneratePlatformMenuTemplate,
   updatePlatformMenuTemplate,
+  togglePlatformMenuTemplateStatus,
   deletePlatformMenuTemplate,
   createPlatformIngredient,
   updatePlatformIngredient,
@@ -25,7 +27,6 @@ import {
   DISH_CATEGORY_LABELS_VI,
   REGION_LABELS_VI,
   REGION_OPTIONS_VI,
-  SEASON_LABELS_VI,
   TARGET_AGE_LABELS_VI,
   ALLERGEN_LABELS_VI,
   computeDishNutritionClient,
@@ -34,7 +35,6 @@ import {
 } from '../utils/nutritionAnalytics';
 import {
   DIETARY_REGIME_OPTIONS,
-  DIETARY_REGIME_SHORT_LABELS_VI,
   EXTENDED_AGE_GROUP_OPTIONS,
   evaluateClientDayCompatibility
 } from '../utils/nutritionScienceEngine';
@@ -177,6 +177,7 @@ export default function SuperAdminNutritionLibraryPanel() {
   const [dishSearch, setDishSearch] = useState('');
   const [dishPage, setDishPage] = useState(1);
   const [tplAgeFilter, setTplAgeFilter] = useState('all');
+  const [tplStatusFilter, setTplStatusFilter] = useState('all');
   const [tplScheduleFilter, setTplScheduleFilter] = useState('all');
   const [ingSearch, setIngSearch] = useState('');
   const [ingPage, setIngPage] = useState(1);
@@ -195,6 +196,9 @@ export default function SuperAdminNutritionLibraryPanel() {
     targetAgeGroup: 'preschool',
     dietaryRegime: 'balanced',
     season: 'spring_summer',
+    region: 'all_regions',
+    mealScheduleMode: 'full_boarding_breakfast',
+    status: 'active',
     description: '',
     nutritionGoalNote: '',
     isDefault: true,
@@ -279,7 +283,12 @@ export default function SuperAdminNutritionLibraryPanel() {
     return filteredDishes.slice(start, start + DISH_PAGE_SIZE);
   }, [filteredDishes, safeDishPage]);
 
-  // Sắp xếp 12 Bộ Thực đơn Tuần Mẫu đúng thứ tự số học 1..12 thay vì thứ tự ngẫu nhiên (M-05)
+  const activeTemplateCount = useMemo(
+    () => templates.filter((t) => (t.status || 'active') !== 'inactive').length,
+    [templates]
+  );
+
+  // Sắp xếp Bộ Thực đơn Tuần Mẫu: ưu tiên đang áp dụng trước, đúng thứ tự số học 1..12 (M-05)
   const filteredTemplates = useMemo(() => {
     const extractOrder = (tpl) => {
       const mName = String(tpl?.name || '').match(/(?:số|mẫu|tuần|#)\s*(\d+)/i) || String(tpl?.name || '').match(/^(\d+)\b/);
@@ -289,16 +298,21 @@ export default function SuperAdminNutritionLibraryPanel() {
     };
     return templates
       .filter((t) => {
+        const currentStatus = t.status === 'inactive' ? 'inactive' : 'active';
+        if (tplStatusFilter !== 'all' && currentStatus !== tplStatusFilter) return false;
         if (tplAgeFilter !== 'all' && t.targetAgeGroup !== tplAgeFilter) return false;
         if (tplScheduleFilter !== 'all' && (t.mealScheduleMode || 'full_boarding_breakfast') !== tplScheduleFilter) return false;
         return true;
       })
       .sort((a, b) => {
+        const aInactive = a.status === 'inactive' ? 1 : 0;
+        const bInactive = b.status === 'inactive' ? 1 : 0;
+        if (aInactive !== bInactive) return aInactive - bInactive;
         const diff = extractOrder(a) - extractOrder(b);
         if (diff !== 0) return diff;
         return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
       });
-  }, [templates, tplAgeFilter, tplScheduleFilter]);
+  }, [templates, tplStatusFilter, tplAgeFilter, tplScheduleFilter]);
 
   const filteredIngredients = useMemo(() => {
     return ingredients.filter((ing) => matchesVietnameseKeyword(ingSearch, [ing.name, ing.code]));
@@ -546,6 +560,9 @@ export default function SuperAdminNutritionLibraryPanel() {
       targetAgeGroup: 'preschool',
       dietaryRegime: 'balanced',
       season: 'spring_summer',
+      region: 'all_regions',
+      mealScheduleMode: 'full_boarding_breakfast',
+      status: 'active',
       description: '',
       nutritionGoalNote: '',
       isDefault: true,
@@ -564,6 +581,9 @@ export default function SuperAdminNutritionLibraryPanel() {
       targetAgeGroup: tpl.targetAgeGroup || 'preschool',
       dietaryRegime: tpl.dietaryRegime || 'balanced',
       season: tpl.season || 'all_year',
+      region: tpl.region || 'all_regions',
+      mealScheduleMode: tpl.mealScheduleMode || 'full_boarding_breakfast',
+      status: tpl.status === 'inactive' ? 'inactive' : 'active',
       description: tpl.description || '',
       nutritionGoalNote: tpl.nutritionGoalNote || '',
       isDefault: Boolean(tpl.isDefault),
@@ -652,6 +672,9 @@ export default function SuperAdminNutritionLibraryPanel() {
         targetAgeGroup: tplForm.targetAgeGroup,
         dietaryRegime: tplForm.dietaryRegime || 'balanced',
         season: tplForm.season,
+        region: tplForm.region || 'all_regions',
+        mealScheduleMode: tplForm.mealScheduleMode || 'full_boarding_breakfast',
+        status: tplForm.status || 'active',
         description: tplForm.description,
         nutritionGoalNote: tplForm.nutritionGoalNote,
         isDefault: tplForm.isDefault,
@@ -674,14 +697,58 @@ export default function SuperAdminNutritionLibraryPanel() {
     }
   };
 
-  const handleDeleteTemplate = (tpl) => {
+  const handleToggleTemplateStatus = (tpl, requestedStatus) => {
+    const nextStatus = requestedStatus || (tpl.status === 'inactive' ? 'active' : 'inactive');
+    if (nextStatus === 'active') {
+      togglePlatformMenuTemplateStatus(tpl._id, 'active')
+        .then(async (res) => {
+          setBanner({
+            type: 'success',
+            text: res.data?.message || `Đã mở áp dụng lại Bộ Thực đơn Mẫu "${tpl.name}".`
+          });
+          if (tplModalOpen) setTplModalOpen(false);
+          await loadLibrary();
+        })
+        .catch((err) => {
+          setBanner({
+            type: 'error',
+            text: err.response?.data?.message || 'Không thể mở áp dụng lại Bộ Thực đơn Mẫu.'
+          });
+        });
+      return;
+    }
+
     setConfirmAction({
-      title: `Ngừng hiển thị Bộ Thực đơn Mẫu "${tpl.name}"?`,
-      description: 'Bộ thực đơn tuần mẫu này sẽ không còn xuất hiện trong danh sách gợi ý cho các trường mới, dữ liệu tuần cũ đã áp dụng vẫn được giữ nguyên.',
-      confirmLabel: 'Xác nhận ngừng hiển thị',
+      tone: 'amber',
+      title: `Ngừng áp dụng Bộ Thực đơn Mẫu "${tpl.name}"?`,
+      description:
+        'Khi ngừng áp dụng, các trường học sẽ không còn thấy bộ thực đơn mẫu này trong danh sách gợi ý khi tạo thực đơn tuần mới. Bạn có thể bấm "Áp dụng lại" bất cứ lúc nào và dữ liệu các tuần cũ đã áp dụng tại trường vẫn giữ nguyên.',
+      confirmLabel: 'Xác nhận ngừng áp dụng',
       onConfirm: async () => {
-        const res = await deletePlatformMenuTemplate(tpl._id);
-        setBanner({ type: 'success', text: res.data?.message || 'Đã ngừng áp dụng Bộ Thực đơn Mẫu' });
+        const res = await togglePlatformMenuTemplateStatus(tpl._id, 'inactive');
+        setBanner({
+          type: 'success',
+          text: res.data?.message || 'Đã ngừng áp dụng Bộ Thực đơn Mẫu'
+        });
+        if (tplModalOpen) setTplModalOpen(false);
+        await loadLibrary();
+      }
+    });
+  };
+
+  const handlePermanentDeleteTemplate = (tpl) => {
+    setConfirmAction({
+      tone: 'danger',
+      title: `Xóa vĩnh viễn Thực đơn Mẫu "${tpl.name}"?`,
+      description:
+        'Thao tác này sẽ xóa hoàn toàn bản ghi thực đơn mẫu tùy chỉnh khỏi Kho Mẫu Hệ thống. Nếu bạn chỉ muốn ẩn tạm thời khỏi gợi ý của các trường, hãy hủy và bấm nút "Ngừng áp dụng".',
+      confirmLabel: 'Xác nhận xóa vĩnh viễn',
+      onConfirm: async () => {
+        const res = await deletePlatformMenuTemplate(tpl._id, { permanent: 'true' });
+        setBanner({
+          type: 'success',
+          text: res.data?.message || 'Đã xóa Bộ Thực đơn Mẫu khỏi thư viện'
+        });
         await loadLibrary();
       }
     });
@@ -831,7 +898,10 @@ export default function SuperAdminNutritionLibraryPanel() {
             <span className="summary-badge amber"><Icon name="calendar" size={21} /></span>
             <div>
               <small>THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH</small>
-              <strong>{templates.length} bộ thực đơn chuẩn</strong>
+              <strong>
+                {activeTemplateCount} đang áp dụng
+                {templates.length > activeTemplateCount ? ` · ${templates.length - activeTemplateCount} ngừng` : ''}
+              </strong>
             </div>
           </article>
           <article>
@@ -1239,191 +1309,20 @@ export default function SuperAdminNutritionLibraryPanel() {
         /* ==============================================================
            TAB 2: BỘ THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH CHO CÁC TRƯỜNG
            ============================================================== */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {[
-                ['all', 'Tất cả độ tuổi'],
-                ['preschool', 'Khối Mẫu giáo (3 – 6 tuổi)'],
-                ['nursery', 'Khối Nhà trẻ (18 – 36 tháng)'],
-                ['infant', 'Lớp Mầm Cháo (6 – 18 tháng)']
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTplAgeFilter(key)}
-                  style={{
-                    minHeight: 40,
-                    padding: '7px 14px',
-                    borderRadius: 999,
-                    border: tplAgeFilter === key ? '2px solid #15803D' : '1.5px solid #94A3B8',
-                    background: tplAgeFilter === key ? '#15803D' : '#FFFFFF',
-                    color: tplAgeFilter === key ? '#FFFFFF' : '#0F172A',
-                    fontWeight: 700,
-                    fontSize: 14,
-                    cursor: 'pointer'
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {[
-                ['all', 'Tất cả Khung Pháp lý'],
-                ['full_boarding_breakfast', 'Bán trú cả ngày (Có ăn sáng)'],
-                ['standard_moet', 'Chuẩn 01/VBHN-BGDĐT (Không ăn sáng)']
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTplScheduleFilter(key)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    minHeight: 40,
-                    padding: '7px 13px',
-                    borderRadius: 999,
-                    border: tplScheduleFilter === key ? '2px solid #0F172A' : '1.5px solid #94A3B8',
-                    background: tplScheduleFilter === key ? '#0F172A' : '#FFFFFF',
-                    color: tplScheduleFilter === key ? '#FFFFFF' : '#0F172A',
-                    fontWeight: 700,
-                    fontSize: 13.5,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Icon name="scale" size={15} /> {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredTemplates.length === 0 ? (
-            <section className="content-card" style={{ padding: 28, textAlign: 'center', color: '#1E293B', fontSize: 15 }}>
-              Chưa có Bộ Thực đơn Tuần Mẫu nào thuộc nhóm độ tuổi đang chọn.
-            </section>
-          ) : (
-            filteredTemplates.map((tpl) => (
-              <section key={tpl._id} className="content-card" style={{ padding: '20px 22px', background: '#FFFFFF', border: '1.5px solid #CBD5E1' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap', marginBottom: 14 }}>
-                  <div style={{ flex: '1 1 480px' }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                      <span className="na-badge na-badge-green">
-                        MẪU MẶC ĐỊNH · {tpl.code}
-                      </span>
-                      <span className="na-badge na-badge-amber">
-                        {TARGET_AGE_LABELS_VI[tpl.targetAgeGroup] || tpl.targetAgeGroup}
-                      </span>
-                      <span className="na-badge na-badge-slate">
-                        {SEASON_LABELS_VI[tpl.season] || tpl.season}
-                      </span>
-                      {tpl.dietaryRegime && (
-                        <span className="na-badge na-badge-green">
-                          {stripLeadingEmoji(DIETARY_REGIME_SHORT_LABELS_VI[tpl.dietaryRegime] || tpl.dietaryRegime)}
-                        </span>
-                      )}
-                      {tpl.region && tpl.region !== 'all_regions' && (
-                        <span className="na-badge na-badge-blue">
-                          <Icon name="mapPin" size={14} /> {REGION_LABELS_VI[tpl.region] || tpl.region}
-                        </span>
-                      )}
-                      <span className="na-badge na-badge-amber">
-                        <Icon name="scale" size={14} />{' '}
-                        {tpl.mealScheduleMode === 'standard_moet'
-                          ? 'Chuẩn 01/VBHN-BGDĐT (Trưa + Phụ)'
-                          : 'Bán trú Cả ngày (Có ăn sáng)'}
-                      </span>
-                    </div>
-                    <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 800, color: '#0F172A' }}>{tpl.name}</h2>
-                    <p style={{ margin: 0, fontSize: 15, color: '#1E293B', lineHeight: 1.55 }}>{tpl.description}</p>
-                    {tpl.nutritionGoalNote && (
-                      <p style={{ margin: '6px 0 0', fontSize: 14.5, color: '#14532D', fontWeight: 700 }}>
-                        Mục tiêu: {stripLeadingEmoji(tpl.nutritionGoalNote)}
-                      </p>
-                    )}
-                    {tpl.legalCitationSummary && (
-                      <p style={{ margin: '4px 0 0', fontSize: 14, color: '#0F172A', fontWeight: 700 }}>
-                        Căn cứ pháp lý: {tpl.legalCitationSummary}
-                      </p>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    <button type="button" className="na-btn na-btn-outline" onClick={() => openEditTemplate(tpl)}>
-                      <Icon name="edit" size={16} /> Chỉnh sửa Thực đơn Mẫu
-                    </button>
-                    <button
-                      type="button"
-                      className="na-btn na-btn-danger-outline"
-                      onClick={() => handleDeleteTemplate(tpl)}
-                    >
-                      <Icon name="trash" size={16} /> Ngừng áp dụng
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: 14 }}>
-                  <NutritionBalanceWidget
-                    nutrition={tpl.averageNutrition}
-                    targetGroup={tpl.targetAgeGroup}
-                    mealScheduleMode={tpl.mealScheduleMode || 'full_boarding_breakfast'}
-                    onOpenLegalReference={() => setLegalModalOpen(true)}
-                    title="TRUNG BÌNH DINH DƯỠNG MỖI NGÀY TRONG TUẦN"
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
-                    gap: 12
-                  }}
-                >
-                  {DAY_DEFS.map(({ key, label }) => {
-                    const day = (tpl.days || []).find((d) => d.dayOfWeek === key) || {};
-                    const joinNames = (arr = []) => arr.map((x) => x.dishName).filter(Boolean).join(', ') || '—';
-                    return (
-                      <div
-                        key={key}
-                        style={{
-                          background: '#F8FAFC',
-                          border: '1.5px solid #CBD5E1',
-                          borderRadius: 12,
-                          padding: '12px 14px',
-                          fontSize: 14
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid #CBD5E1' }}>
-                          <strong style={{ color: '#0F172A', fontSize: 15 }}>{label}</strong>
-                          <span style={{ fontWeight: 800, color: '#14532D', fontSize: 14.5 }}>{day.totalCalories || 0} Kcal</span>
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, color: '#0F172A', lineHeight: 1.5 }}>
-                          <div><strong>Sáng:</strong> {joinNames(day.breakfast?.items)}</div>
-                          <div><strong>Phụ 9h:</strong> {joinNames(day.morningSnack?.items)}</div>
-                          <div>
-                            <strong>Trưa:</strong>{' '}
-                            {[
-                              ...((day.lunch?.mainDishes || []).map((x) => x.dishName)),
-                              ...((day.lunch?.stirFryDishes || []).map((x) => x.dishName)),
-                              ...((day.lunch?.soupDishes || []).map((x) => x.dishName)),
-                              ...((day.lunch?.desserts || []).map((x) => x.dishName))
-                            ].filter(Boolean).join(' · ') || '—'}
-                          </div>
-                          <div><strong>Xế:</strong> {joinNames(day.afternoonSnack?.items)}</div>
-                        </div>
-                        <div style={{ marginTop: 10, paddingTop: 7, borderTop: '1px dashed #CBD5E1', fontSize: 13, color: '#1E293B', fontWeight: 700 }}>
-                          Đạm {day.totalProtein || 0}g · Béo {day.totalFat || 0}g · Bột {day.totalCarbs || 0}g
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            ))
-          )}
-        </div>
+        <PlatformMenuTemplateListSection
+          templates={templates}
+          filteredTemplates={filteredTemplates}
+          tplAgeFilter={tplAgeFilter}
+          onChangeAgeFilter={setTplAgeFilter}
+          tplStatusFilter={tplStatusFilter}
+          onChangeStatusFilter={setTplStatusFilter}
+          tplScheduleFilter={tplScheduleFilter}
+          onChangeScheduleFilter={setTplScheduleFilter}
+          onEditTemplate={openEditTemplate}
+          onToggleStatus={handleToggleTemplateStatus}
+          onDeleteTemplate={handlePermanentDeleteTemplate}
+          onOpenLegalReference={() => setLegalModalOpen(true)}
+        />
       ) : (
         /* ==============================================================
            TAB 3: BẢNG NGUYÊN LIỆU DINH DƯỠNG CHUẨN (TRÊN 100G) — PHÂN TRANG 15 DÒNG
@@ -2136,6 +2035,19 @@ export default function SuperAdminNutritionLibraryPanel() {
                       <option value="all_year">Quanh năm</option>
                     </select>
                   </div>
+                  {editingTpl && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Trạng thái gợi ý trường</label>
+                      <select
+                        value={tplForm.status || 'active'}
+                        onChange={(e) => setTplForm((p) => ({ ...p, status: e.target.value }))}
+                        style={SELECT_STYLE}
+                      >
+                        <option value="active">Đang áp dụng cho các trường</option>
+                        <option value="inactive">Ngừng áp dụng (ẩn khỏi gợi ý)</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {/* THANH TỰ ĐỘNG XẾP THỰC ĐƠN NGẪU NHIÊN HỢP LÝ (CHUẨN KHOA HỌC & SẠCH XUNG ĐỘT) */}
@@ -2371,7 +2283,28 @@ export default function SuperAdminNutritionLibraryPanel() {
                 <span style={{ fontSize: 12.5, color: '#1E6A34', fontWeight: 700 }}>
                   Trung bình tuần: {liveWeekAvgNutrition.calories} Kcal/ngày ({liveWeekAvgNutrition.activeDaysCount}/5 ngày có món)
                 </span>
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {editingTpl && (
+                    editingTpl.status === 'inactive' ? (
+                      <button
+                        type="button"
+                        className="na-btn na-btn-legal"
+                        disabled={savingTpl}
+                        onClick={() => handleToggleTemplateStatus(editingTpl, 'active')}
+                      >
+                        <Icon name="checkCircle" size={16} /> Áp dụng lại
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="na-btn na-btn-amber-outline"
+                        disabled={savingTpl}
+                        onClick={() => handleToggleTemplateStatus(editingTpl, 'inactive')}
+                      >
+                        <Icon name="ban" size={16} /> Ngừng áp dụng
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
                     className="button button-secondary"
@@ -2617,11 +2550,20 @@ export default function SuperAdminNutritionLibraryPanel() {
               aria-modal="true"
               style={{ width: 'min(520px, 94vw)', padding: 0, overflow: 'hidden' }}
             >
-              <div style={{ padding: '18px 22px', borderBottom: '1px solid #FECACA', background: '#FEF2F2', display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ color: '#DC2626', display: 'inline-flex' }}>
-                  <Icon name="alertCircle" size={22} />
+              <div
+                style={{
+                  padding: '18px 22px',
+                  borderBottom: confirmAction.tone === 'amber' ? '1px solid #FCD34D' : '1px solid #FECACA',
+                  background: confirmAction.tone === 'amber' ? '#FFFBEB' : '#FEF2F2',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10
+                }}
+              >
+                <span style={{ color: confirmAction.tone === 'amber' ? '#D97706' : '#DC2626', display: 'inline-flex' }}>
+                  <Icon name={confirmAction.tone === 'amber' ? 'ban' : 'alertCircle'} size={22} />
                 </span>
-                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: '#991B1B' }}>
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: confirmAction.tone === 'amber' ? '#92400E' : '#991B1B' }}>
                   {confirmAction.title}
                 </h3>
               </div>
@@ -2639,7 +2581,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                 </button>
                 <button
                   type="button"
-                  className="button button-danger"
+                  className={confirmAction.tone === 'amber' ? 'button button-amber' : 'button button-danger'}
                   disabled={confirmBusy}
                   onClick={async () => {
                     setConfirmBusy(true);

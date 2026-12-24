@@ -321,6 +321,14 @@ const swaggerAuthAndSuperAdminPaths = {
       summary: 'Gửi email kiểm thử cấu hình máy chủ SMTP hệ thống (SPF / DKIM / OTP & Thông báo)',
       bodySchema: { type: 'object', required: ['toEmail'], properties: { toEmail: { type: 'string', example: 'admin@chaosin3d.io.vn' } } }
     })
+  },
+  '/api/multi-school/nutrition/menu-templates/{id}/status': {
+    patch: op({
+      tag: TAG_SUPERADMIN,
+      summary: 'Ngừng áp dụng hoặc Áp dụng lại Bộ Thực đơn Tuần Mẫu trong danh sách gợi ý của các trường (NUT-07)',
+      params: [pathParam('id', 'ObjectId Bộ Thực đơn Tuần Mẫu (`MenuTemplate._id`)')],
+      bodySchema: { type: 'object', properties: { status: { type: 'string', enum: ['active', 'inactive'], example: 'inactive' } } }
+    })
   }
 };
 

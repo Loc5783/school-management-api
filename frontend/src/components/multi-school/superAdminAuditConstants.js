@@ -29,6 +29,9 @@ export const PLATFORM_ACTION_LABELS = {
   DISABLE_SUPERADMIN_2FA: 'Tắt xác thực bảo mật 2 lớp (2FA) SuperAdmin',
   SEND_SUPERADMIN_2FA_EMAIL_OTP: 'Gửi mã OTP xác thực 2FA qua Email SuperAdmin',
   TEST_SYSTEM_EMAIL_SMTP: 'Gửi thử Email kiểm tra kết nối SMTP hệ thống',
+  DEACTIVATE_PLATFORM_MENU_TEMPLATE: 'Ngừng áp dụng Bộ Thực đơn Tuần Mẫu trong gợi ý trường',
+  ACTIVATE_PLATFORM_MENU_TEMPLATE: 'Mở áp dụng lại Bộ Thực đơn Tuần Mẫu cho các trường',
+  DELETE_PLATFORM_MENU_TEMPLATE: 'Xóa Bộ Thực đơn Tuần Mẫu tùy chỉnh khỏi thư viện',
   CREATE_TENANT: 'Tạo đơn vị trường (API Platform)',
   UPDATE_TENANT_STATUS: 'Đổi trạng thái cấp phép trường'
 };

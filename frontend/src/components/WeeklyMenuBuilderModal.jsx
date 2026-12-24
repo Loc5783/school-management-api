@@ -500,8 +500,9 @@ export default function WeeklyMenuBuilderModal({
   }, [mergedDishes, dishQuery, catalogCategory, focusedSlotMeta, dishSourceFilter, dishRegionFilter, effectiveTargetAgeForCheck]);
 
   const filteredTemplates = useMemo(() => {
-    if (templateAgeFilter === 'all') return menuTemplates;
-    return menuTemplates.filter((tpl) => tpl.targetAgeGroup === templateAgeFilter);
+    const activeTemplates = menuTemplates.filter((tpl) => (tpl?.status || 'active') === 'active');
+    if (templateAgeFilter === 'all') return activeTemplates;
+    return activeTemplates.filter((tpl) => tpl.targetAgeGroup === templateAgeFilter);
   }, [menuTemplates, templateAgeFilter]);
 
   const targetClassIdSet = useMemo(

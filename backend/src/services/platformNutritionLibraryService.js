@@ -664,10 +664,11 @@ const runPlatformNutritionSeed = async ({ force = false } = {}) => {
                         days,
                         averageNutrition,
                         isDefault: Boolean(tpl.isDefault),
-                        status: 'active'
+                        ...(force ? { status: 'active' } : {})
                     },
                     $setOnInsert: {
-                        createdByName: 'SuperAdmin Hệ thống Kindexa'
+                        createdByName: 'SuperAdmin Hệ thống Kindexa',
+                        ...(!force ? { status: 'active' } : {})
                     }
                 },
                 upsert: true

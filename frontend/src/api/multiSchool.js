@@ -112,8 +112,10 @@ export const autoGeneratePlatformMenuTemplate = (data) =>
   api.post('/multi-school/nutrition/menu-templates/auto-generate', data, { headers: superAdminHeaders() });
 export const updatePlatformMenuTemplate = (id, data) =>
   api.put(`/multi-school/nutrition/menu-templates/${id}`, data, { headers: superAdminHeaders() });
-export const deletePlatformMenuTemplate = (id) =>
-  api.delete(`/multi-school/nutrition/menu-templates/${id}`, { headers: superAdminHeaders() });
+export const togglePlatformMenuTemplateStatus = (id, status) =>
+  api.patch(`/multi-school/nutrition/menu-templates/${id}/status`, { status }, { headers: superAdminHeaders() });
+export const deletePlatformMenuTemplate = (id, params = {}) =>
+  api.delete(`/multi-school/nutrition/menu-templates/${id}`, { params, headers: superAdminHeaders() });
 
 // API quản lý Phân hiệu / Cơ sở & Cài đặt Hệ thống Vận hành trong phạm vi từng trường (Admin trường)
 export const getSchoolCampuses = () => api.get('/system/campuses');

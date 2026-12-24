@@ -40,6 +40,11 @@ const {
     evaluateWeekMenuCompatibility,
     generateSmartWeeklyMenu
 } = require('../../services/pediatricNutritionScienceService');
+const {
+    BUILTIN_TEMPLATE_CODE_SET,
+    togglePlatformMenuTemplateStatus,
+    removeOrDeactivatePlatformMenuTemplate
+} = require('../../services/platformMenuTemplateLifecycleService');
 
 const VALID_INGREDIENT_CATEGORIES = new Set([
     'meat', 'seafood', 'vegetable', 'fruit', 'dry_grain', 'dairy', 'spice', 'other'
@@ -187,8 +192,8 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
             Dish.find({ tenantId: null, isSystemTemplate: true, status: 'active' })
                 .sort({ category: 1, name: 1 })
                 .lean(),
-            MenuTemplate.find({ status: 'active' })
-                .sort({ isDefault: -1, targetAgeGroup: 1, name: 1 })
+            MenuTemplate.find({})
+                .sort({ status: 1, isDefault: -1, targetAgeGroup: 1, name: 1 })
                 .lean()
         ]);
 
@@ -197,6 +202,8 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
 
         const templates = rawTemplates.map((tpl) => ({
             ...tpl,
+            status: tpl.status || 'active',
+            isBuiltinSystemTemplate: BUILTIN_TEMPLATE_CODE_SET.has(String(tpl.code || '').trim().toUpperCase()),
             macroEvaluation: evaluateMacroBalance(
                 tpl.averageNutrition || {},
                 tpl.targetAgeGroup || 'preschool',
@@ -230,7 +237,9 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
                 summary: {
                     totalStandardIngredients: ingredients.length,
                     totalPlatformDishes: dishes.length,
-                    totalMenuTemplates: templates.length,
+                    totalMenuTemplates: templates.filter((t) => t.status !== 'inactive').length,
+                    activeMenuTemplates: templates.filter((t) => t.status !== 'inactive').length,
+                    inactiveMenuTemplates: templates.filter((t) => t.status === 'inactive').length,
                     totalLegalDocuments: NUTRITION_LEGAL_DOCUMENTS.length,
                     categoryCounts,
                     regionCounts
@@ -917,11 +926,17 @@ const deletePlatformDishHandler = async (req, res) => {
 const listPlatformMenuTemplatesHandler = async (req, res) => {
     try {
         await ensurePlatformNutritionLibrarySeeded();
-        const templates = await MenuTemplate.find({ status: 'active' })
-            .sort({ isDefault: -1, targetAgeGroup: 1, name: 1 })
+        const filter = {};
+        if (req.query?.status && ['active', 'inactive'].includes(req.query.status)) {
+            filter.status = req.query.status;
+        }
+        const templates = await MenuTemplate.find(filter)
+            .sort({ status: 1, isDefault: -1, targetAgeGroup: 1, name: 1 })
             .lean();
         const data = templates.map((tpl) => ({
             ...tpl,
+            status: tpl.status || 'active',
+            isBuiltinSystemTemplate: BUILTIN_TEMPLATE_CODE_SET.has(String(tpl.code || '').trim().toUpperCase()),
             macroEvaluation: evaluateMacroBalance(
                 tpl.averageNutrition || {},
                 tpl.targetAgeGroup || 'preschool',
@@ -1076,6 +1091,12 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             existing.legalCitationSummary = String(body.legalCitationSummary || '').trim();
         }
         if (body.isDefault !== undefined) existing.isDefault = Boolean(body.isDefault);
+        if (body.status !== undefined) {
+            if (!['active', 'inactive'].includes(body.status)) {
+                return res.status(422).json({ message: 'Trạng thái áp dụng không hợp lệ' });
+            }
+            existing.status = body.status;
+        }
 
         if (body.days !== undefined) {
             const activeDishes = await Dish.find({
@@ -1123,23 +1144,30 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
     }
 };
 
+const togglePlatformMenuTemplateStatusHandler = async (req, res) => {
+    try {
+        const result = await togglePlatformMenuTemplateStatus({
+            templateId: req.params.id,
+            nextStatus: req.body?.status,
+            req
+        });
+        return res.status(result.statusCode).json(result.body);
+    } catch (error) {
+        return res.status(400).json({ message: error.message || 'Không thể cập nhật trạng thái Bộ Thực đơn Tuần Mẫu' });
+    }
+};
+
 const deletePlatformMenuTemplateHandler = async (req, res) => {
     try {
-        if (!isValidObjectId(req.params.id)) {
-            return res.status(400).json({ message: 'ID Thực đơn Mẫu không hợp lệ' });
-        }
-        const existing = await MenuTemplate.findById(req.params.id);
-        if (!existing) {
-            return res.status(404).json({ message: 'Không tìm thấy Bộ Thực đơn Tuần Mẫu' });
-        }
-        existing.status = 'inactive';
-        await existing.save();
-        return res.json({
-            success: true,
-            message: `Đã ngừng áp dụng Bộ Thực đơn Mẫu "${existing.name}"`
+        const permanent = req.query?.permanent === 'true' || req.body?.permanent === true;
+        const result = await removeOrDeactivatePlatformMenuTemplate({
+            templateId: req.params.id,
+            permanent,
+            req
         });
+        return res.status(result.statusCode).json(result.body);
     } catch (error) {
-        return res.status(400).json({ message: error.message || 'Không thể xóa Bộ Thực đơn Tuần Mẫu' });
+        return res.status(400).json({ message: error.message || 'Không thể xử lý Bộ Thực đơn Tuần Mẫu' });
     }
 };
 
@@ -1212,6 +1240,7 @@ module.exports = {
     listPlatformMenuTemplatesHandler,
     createPlatformMenuTemplateHandler,
     updatePlatformMenuTemplateHandler,
+    togglePlatformMenuTemplateStatusHandler,
     deletePlatformMenuTemplateHandler,
     autoGeneratePlatformMenuTemplateHandler
 };

@@ -68,6 +68,7 @@ const {
   listPlatformMenuTemplatesHandler,
   createPlatformMenuTemplateHandler,
   updatePlatformMenuTemplateHandler,
+  togglePlatformMenuTemplateStatusHandler,
   deletePlatformMenuTemplateHandler,
   autoGeneratePlatformMenuTemplateHandler
 } = require('../controllers/platformNutritionController');
@@ -138,6 +139,7 @@ router.get('/nutrition/menu-templates', listPlatformMenuTemplatesHandler);
 router.post('/nutrition/menu-templates/auto-generate', requirePlatformRole(['platform_lead']), autoGeneratePlatformMenuTemplateHandler);
 router.post('/nutrition/menu-templates', requirePlatformRole(['platform_lead']), createPlatformMenuTemplateHandler);
 router.put('/nutrition/menu-templates/:id', requirePlatformRole(['platform_lead']), updatePlatformMenuTemplateHandler);
+router.patch('/nutrition/menu-templates/:id/status', requirePlatformRole(['platform_lead']), togglePlatformMenuTemplateStatusHandler);
 router.delete('/nutrition/menu-templates/:id', requirePlatformRole(['platform_lead']), deletePlatformMenuTemplateHandler);
 
 module.exports = router;
