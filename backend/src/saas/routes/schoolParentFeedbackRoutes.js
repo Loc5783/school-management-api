@@ -23,8 +23,8 @@ router.use((req, res, next) => {
 router.use(schoolAuthMiddleware);
 
 router.post('/', roleCheck(['parent']), createFeedback);
-router.get('/', roleCheck(['parent', 'admin', 'principal']), listFeedback);
-router.patch('/:id/respond', roleCheck(['admin', 'principal']), respondFeedback);
-router.put('/:id/respond', roleCheck(['admin', 'principal']), respondFeedback);
+router.get('/', roleCheck(['parent', 'principal']), listFeedback);
+router.patch('/:id/respond', roleCheck(['principal']), respondFeedback);
+router.put('/:id/respond', roleCheck(['principal']), respondFeedback);
 
 module.exports = router;

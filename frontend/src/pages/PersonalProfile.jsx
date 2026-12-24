@@ -7,6 +7,7 @@ import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPo
 import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
 import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
 import PersonalSchedulePanel from '../components/PersonalSchedulePanel';
+import SchoolUserTwoFactorCard from '../components/profile/SchoolUserTwoFactorCard';
 import {
   changeMyAccountPassword,
   getMyPersonalProfile,
@@ -1788,6 +1789,8 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                     </button>
                   </div>
                 </div>
+
+                <SchoolUserTwoFactorCard currentUser={currentUser} />
               </form>
 
               <aside className="hn-settings-summary-aside">
@@ -1808,7 +1811,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                     </div>
                     <div className="hn-summary-row">
                       <span>Trạng thái bảo vệ</span>
-                      <strong style={{ color: '#15803d' }}>Đang kích hoạt JWT</strong>
+                      <strong style={{ color: '#15803d' }}>Phiên bảo mật đang hoạt động</strong>
                     </div>
                   </div>
                 </div>

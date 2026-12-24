@@ -1092,6 +1092,7 @@ const createSchoolWithAdmin = async (req, res) => {
         sessionOpt
       );
 
+      const requireFirstLoginPwdChange = Boolean(req.body?.requirePasswordChangeOnFirstLogin);
       const [schoolAdmin] = await User.create(
         [
           {
@@ -1105,6 +1106,18 @@ const createSchoolWithAdmin = async (req, res) => {
               phone: adminPhoneCheck.cleaned || cleanPhone || '',
               email: cleanAdminEmail
             },
+            ...(requireFirstLoginPwdChange
+              ? {
+                  handoverSlip: {
+                    issueType: 'new_account',
+                    issuedAt: new Date(),
+                    passwordChangedByUser: false
+                  },
+                  securitySettings: {
+                    mustChangePassword: true
+                  }
+                }
+              : {}),
             status: 'active',
             authVersion: 0
           }

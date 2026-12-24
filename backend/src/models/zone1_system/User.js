@@ -205,7 +205,8 @@ const UserSchema = new mongoose.Schema({
   // Cài đặt bảo mật cá nhân (hỗ trợ khuyến nghị / bật 2FA qua Email cho Admin trường & Kế toán — [P0-6])
   securitySettings: {
     twoFactorEnabled: { type: Boolean, default: false },
-    twoFactorMethod: { type: String, enum: ['email'], default: 'email' }
+    twoFactorMethod: { type: String, enum: ['email'], default: 'email' },
+    mustChangePassword: { type: Boolean, default: false }
   }
 }, {
   timestamps: true,

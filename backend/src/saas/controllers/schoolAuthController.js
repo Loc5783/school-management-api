@@ -204,7 +204,10 @@ const buildSchoolUserPayload = async (user, tenant) => {
       },
       profile: user.profile,
       employeeInfo,
-      mustChangePassword: Boolean(user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser),
+      mustChangePassword: Boolean(
+        (user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser) ||
+          user.securitySettings?.mustChangePassword
+      ),
       twoFactorEnabled: Boolean(user.securitySettings?.twoFactorEnabled),
       twoFactorRecommended:
         ['admin', 'accountant'].includes(user.role) && !user.securitySettings?.twoFactorEnabled,
@@ -545,7 +548,10 @@ const getMe = async (req, res) => {
     user.id = user._id;
     user.employeeInfo = await resolveEnrichedEmployeeInfo(user);
     user.position = user.employeeInfo?.position || user.position || '';
-    user.mustChangePassword = Boolean(user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser);
+    user.mustChangePassword = Boolean(
+      (user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser) ||
+        user.securitySettings?.mustChangePassword
+    );
     user.twoFactorEnabled = Boolean(user.securitySettings?.twoFactorEnabled);
     user.twoFactorRecommended =
       ['admin', 'accountant'].includes(user.role) && !user.securitySettings?.twoFactorEnabled;

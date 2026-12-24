@@ -300,6 +300,12 @@ const swaggerSystemHrTimesheetPaths = {
       summary: 'Xem chi tiết trước/sau (`before` / `after`) của 1 bản ghi Nhật ký Kiểm toán Nhân sự',
       params: [pathParam('source', 'Nguồn nhật ký', 'audit'), idParam]
     })
+  },
+  '/api/timekeeping/live-stream-ticket': {
+    post: op({
+      tag: TAG_HR,
+      summary: 'Cấp vé kết nối SSE ngắn hạn (60 giây) để không lộ JWT phiên chính trên query URL EventSource'
+    })
   }
 };
 

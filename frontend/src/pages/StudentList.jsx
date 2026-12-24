@@ -158,8 +158,8 @@ export default function StudentList() {
   const change = (key, value) =>
     setFilters((old) => ({ ...old, [key]: value, page: key === 'page' ? value : 1 }));
 
-  const canWrite = ['admin', 'principal', 'teacher'].includes(role);
-  const canCreateDirect = ['admin', 'principal', 'teacher'].includes(role);
+  const canWrite = ['admin', 'principal', 'hr'].includes(role) || isSupervisorTeacher;
+  const canCreateDirect = ['admin', 'principal', 'hr'].includes(role) || isSupervisorTeacher;
   const currentListUrl = `${location.pathname}${location.search || ''}`;
 
   const handleImportSuccess = (_createdStudents, targetClassId) => {
@@ -272,14 +272,16 @@ export default function StudentList() {
                 Tự tạo TK Phụ huynh
               </button>
             )}
-            <button
-              type="button"
-              className="button button-soft-blue"
-              onClick={() => setShowImportModal(true)}
-            >
-              <Icon name="upload" size={17} />
-              Nhập từ Excel
-            </button>
+            {canCreateDirect && (
+              <button
+                type="button"
+                className="button button-soft-blue"
+                onClick={() => setShowImportModal(true)}
+              >
+                <Icon name="upload" size={17} />
+                Nhập từ Excel
+              </button>
+            )}
             {canCreateDirect && (
               <button
                 type="button"

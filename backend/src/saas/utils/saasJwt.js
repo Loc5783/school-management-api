@@ -32,7 +32,13 @@ function validateTokenClaims(decoded, expectedPurpose) {
   }
 
   // 2. Validate purpose
-  const allowedPurposes = ['SCHOOL_USER_ACCESS', 'PLATFORM_ADMIN_ACCESS', 'PRE_AUTH_MFA_CHALLENGE', 'SUPPORT_ACCESS'];
+  const allowedPurposes = [
+    'SCHOOL_USER_ACCESS',
+    'SSE_STREAM_TICKET',
+    'PLATFORM_ADMIN_ACCESS',
+    'PRE_AUTH_MFA_CHALLENGE',
+    'SUPPORT_ACCESS'
+  ];
   if (!decoded.purpose || !allowedPurposes.includes(decoded.purpose)) {
     throw new Error('INVALID_TOKEN_CLAIMS: purpose không hợp lệ');
   }
@@ -63,7 +69,7 @@ function validateTokenClaims(decoded, expectedPurpose) {
   }
 
   // 6. Purpose specific validations
-  if (decoded.purpose === 'SCHOOL_USER_ACCESS') {
+  if (decoded.purpose === 'SCHOOL_USER_ACCESS' || decoded.purpose === 'SSE_STREAM_TICKET') {
     if (!decoded.tenantId || typeof decoded.tenantId !== 'string' || !OBJECT_ID_REGEX.test(decoded.tenantId)) {
       throw new Error('INVALID_TOKEN_CLAIMS: tenantId phải là ObjectId 24 ký tự hợp lệ');
     }
@@ -199,8 +205,33 @@ const verifySaasToken = (token, expectedPurpose = null) => {
   return decoded;
 };
 
+const generateSseStreamTicket = (user, tenant, expiresIn = '60s') => {
+  const jti = crypto.randomUUID();
+  return jwt.sign(
+    {
+      sub: user._id.toString(),
+      username: user.username,
+      role: user.role,
+      tenantId: tenant._id.toString(),
+      schoolCode: tenant.code,
+      authVersion: Number.isInteger(user.authVersion) ? user.authVersion : 0,
+      tenantAuthVersion: Number.isInteger(tenant.authVersion) ? tenant.authVersion : 0,
+      purpose: 'SSE_STREAM_TICKET',
+      jti
+    },
+    getSigningSecret(),
+    {
+      algorithm: 'HS256',
+      audience: getAudience(),
+      issuer: getIssuer(),
+      expiresIn
+    }
+  );
+};
+
 module.exports = {
   generateSchoolUserToken,
+  generateSseStreamTicket,
   generateMfaChallengeToken,
   generatePlatformAdminToken,
   generateSupportAccessToken,

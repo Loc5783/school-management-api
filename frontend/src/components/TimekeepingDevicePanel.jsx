@@ -357,6 +357,11 @@ export default function TimekeepingDevicePanel() {
   // Tự động kiểm tra trạng thái Cầu nối nội bộ (http://127.0.0.1:18686) trên máy tính tại trường
   const refreshConnectorHealth = useCallback(async () => {
     const res = await probeLocalConnectorHealth();
+    if (res.online) {
+      try {
+        localStorage.setItem('kindexa_lan_bridge_enabled', '1');
+      } catch { /* ignore */ }
+    }
     setConnectorHealth({
       online: Boolean(res.online),
       version: res.version || '',
@@ -369,14 +374,21 @@ export default function TimekeepingDevicePanel() {
 
   useEffect(() => {
     const firstTimer = window.setTimeout(() => {
-      void refreshConnectorHealth();
       getCampusLiveEvents(8)
         .then((r) => setLiveFeedEvents(r.data?.data || []))
         .catch(() => {});
+      // Chỉ tự động ping 127.0.0.1:18686 khi quản trị viên đã bật chế độ Cầu nối LAN trên máy này để không bắn lỗi đỏ Console trên trình duyệt đám mây ([BUG-08])
+      if (localStorage.getItem('kindexa_lan_bridge_enabled') === '1') {
+        void refreshConnectorHealth();
+      } else {
+        setConnectorHealth((prev) => ({ ...prev, checking: false }));
+      }
     }, 0);
     const interval = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      void refreshConnectorHealth();
+      if (localStorage.getItem('kindexa_lan_bridge_enabled') === '1') {
+        void refreshConnectorHealth();
+      }
     }, 15000);
     return () => {
       window.clearTimeout(firstTimer);

@@ -472,7 +472,7 @@ export default function ParentAccountManagement({
     if (!selectedParent) return;
     if (
       !(await confirmAction(
-        `Đặt lại mật khẩu của phụ huynh "${selectedParent.profile?.fullName || selectedParent.username}" (@${selectedParent.username}) về mặc định "12345678" và xuất phiếu bàn giao mới?`
+        `Cấp lại mật khẩu tạm thời bảo mật mới (tối thiểu 10 ký tự) cho phụ huynh "${selectedParent.profile?.fullName || selectedParent.username}" (@${selectedParent.username}) và xuất phiếu bàn giao mới?`
       ))
     ) {
       return;
@@ -480,19 +480,19 @@ export default function ParentAccountManagement({
     setSaving(true);
     setNotice(null);
     try {
-      await reissueAccountHandoverPassword(selectedParent._id, '12345678');
+      await reissueAccountHandoverPassword(selectedParent._id, '');
       if (typeof onAccountIssued === 'function') {
         onAccountIssued({ _id: selectedParent._id });
       }
       setNotice({
         type: 'success',
-        text: `Đã đặt lại mật khẩu của @${selectedParent.username} về mặc định 12345678.`,
+        text: `Đã cấp mật khẩu tạm thời mới cho @${selectedParent.username}. Vui lòng mở tab Phiếu bàn giao để xem và gửi cho Phụ huynh.`,
         showHandoverCta: Boolean(onOpenHandoverTab)
       });
     } catch (error) {
       setNotice({
         type: 'error',
-        text: error.response?.data?.message || 'Không thể đặt lại mật khẩu phụ huynh.'
+        text: error.response?.data?.message || 'Không thể cấp lại mật khẩu phụ huynh.'
       });
     } finally {
       setSaving(false);
@@ -936,9 +936,9 @@ export default function ParentAccountManagement({
                       className="button button-secondary"
                       onClick={handleResetDefaultPassword}
                       disabled={saving}
-                      title="Đặt lại mật khẩu về mặc định 12345678"
+                      title="Cấp mật khẩu tạm ngẫu nhiên bảo mật mới và tạo Phiếu bàn giao"
                     >
-                      Đặt lại MK 12345678
+                      Cấp lại MK tạm
                     </button>
                     {typeof onOpenHandoverTab === 'function' && (
                       <button
@@ -1588,7 +1588,7 @@ export default function ParentAccountManagement({
   ) : (
     <AppShell
       title="Quản lý Tài khoản Phụ huynh"
-      subtitle="Nhà trường cấp tự động từ danh sách học sinh (SĐT/Email Phụ huynh 1, mật khẩu mặc định 12345678) và gộp chung nhiều con vào một tài khoản."
+      subtitle="Nhà trường cấp tự động từ danh sách học sinh (SĐT/Email Phụ huynh 1, sinh mật khẩu tạm bảo mật tại Phiếu bàn giao & bắt đổi lần đầu) và gộp chung nhiều con vào một tài khoản."
     >
       {content}
     </AppShell>

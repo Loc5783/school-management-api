@@ -891,6 +891,7 @@ export default function MultiSchoolManagement() {
         licenseExpiresAt: createForm.licenseExpiresAt || null,
         adminUsername: cleanUser,
         adminPassword: plainPass,
+        requirePasswordChangeOnFirstLogin: true,
         adminFullName: (createForm.adminFullName || createForm.representativeName).trim(),
         adminPhone: (createForm.adminPhone || createForm.contactPhone).trim(),
         adminEmail: createForm.contactEmail.trim(),

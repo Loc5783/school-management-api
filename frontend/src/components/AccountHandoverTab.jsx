@@ -750,22 +750,8 @@ export default function AccountHandoverTab({
               <div className="form-grid">
                 <label className="full-width">
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span>
-                      {reissueTarget.role === 'parent'
-                        ? 'Mật khẩu mới (để trống tự đặt mặc định 12345678)'
-                        : 'Mật khẩu bàn giao mới (để trống hệ thống tự sinh mạnh)'}
-                    </span>
+                    <span>Mật khẩu bàn giao mới (để trống hệ thống tự sinh mật khẩu mạnh &gt;= 10 ký tự)</span>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {reissueTarget.role === 'parent' && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          style={{ minHeight: '28px', padding: '0 10px', fontSize: '12px' }}
-                          onClick={() => setReissueCustomPassword('12345678')}
-                        >
-                          Đặt 12345678
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="button button-secondary"
@@ -778,15 +764,11 @@ export default function AccountHandoverTab({
                   </span>
                   <input
                     type="text"
-                    minLength={reissueTarget.role === 'parent' ? 6 : 8}
+                    minLength={10}
                     maxLength={72}
                     value={reissueCustomPassword}
                     onChange={(e) => setReissueCustomPassword(e.target.value)}
-                    placeholder={
-                      reissueTarget.role === 'parent'
-                        ? 'Để trống đặt về mặc định 12345678 hoặc nhập từ 6 ký tự'
-                        : 'Để trống tự tạo dạng Kd@xxxxxx hoặc nhập >= 8 ký tự'
-                    }
+                    placeholder="Để trống tự tạo mật khẩu mạnh ngẫu nhiên hoặc nhập >= 10 ký tự"
                   />
                 </label>
               </div>

@@ -178,7 +178,16 @@ const schoolAuthMiddleware = async (req, res, next) => {
       });
     }
 
-    if (decoded.purpose !== 'SCHOOL_USER_ACCESS') {
+    const isLiveStreamEndpoint = req.method === 'GET' && req.path === '/live-stream';
+    if (decoded.purpose === 'SSE_STREAM_TICKET' && !isLiveStreamEndpoint) {
+      return res.status(403).json({
+        success: false,
+        code: 'INVALID_TOKEN_PURPOSE',
+        message: 'Vé kết nối SSE ngắn hạn chỉ được dùng cho luồng thông báo trực tiếp'
+      });
+    }
+
+    if (!['SCHOOL_USER_ACCESS', 'SSE_STREAM_TICKET'].includes(decoded.purpose)) {
       return res.status(403).json({
         success: false,
         code: 'INVALID_TOKEN_PURPOSE',
@@ -257,6 +266,19 @@ const schoolAuthMiddleware = async (req, res, next) => {
         success: false,
         code: 'TENANT_LICENSE_EXPIRED_READONLY',
         message: `Hợp đồng bản quyền phần mềm của trường (${tenant.code}) đã quá hạn ${licenseState.overdueDays} ngày (vượt thời gian ân hạn 7 ngày). Hệ thống đang ở Chế độ Chỉ xem — bạn vẫn có thể tra cứu dữ liệu và xuất báo cáo, vui lòng liên hệ Quản trị hệ thống để gia hạn.`
+      });
+    }
+
+    if (
+      user.securitySettings?.mustChangePassword === true &&
+      !decoded.isVendorSupport &&
+      req.baseUrl !== '/api/auth' &&
+      req.baseUrl !== '/api/v1/auth'
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        message: 'Vui lòng đổi mật khẩu tạm thời ở lần đăng nhập đầu tiên trước khi truy cập dữ liệu nhà trường.'
       });
     }
 

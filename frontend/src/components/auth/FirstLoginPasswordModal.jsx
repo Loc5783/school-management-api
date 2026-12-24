@@ -5,17 +5,19 @@ import Icon from '../Icon';
 import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../../utils/passwordPolicy';
 
 /**
- * Hộp thoại Bắt buộc Đổi Mật khẩu Tạm thời ở Lần Đăng nhập Đầu tiên (`mustChangePassword === true`) — [P0-6].
+ * Hộp thoại Bắt buộc Đổi Mật khẩu Tạm thời ở Lần Đăng nhập Đầu tiên (`mustChangePassword === true`) — [P0-6, UI-14, UI-17].
  */
 export default function FirstLoginPasswordModal({ user, onCompleted, onLogout }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPwd, setShowPwd] = useState(false);
+  const [visibleFields, setVisibleFields] = useState({ current: false, next: false, confirm: false });
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!user?.mustChangePassword) return null;
+
+  const toggleField = (key) => setVisibleFields((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,6 +64,30 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
     }
   };
 
+  const inputStyle = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '10px 44px 10px 13px',
+    borderRadius: 10,
+    border: '1.5px solid #DFD3B6',
+    background: '#FFFDF9',
+    fontSize: 14
+  };
+
+  const eyeBtnStyle = {
+    position: 'absolute',
+    right: 4,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 40,
+    height: 40,
+    border: 'none',
+    background: 'transparent',
+    cursor: 'pointer',
+    color: '#475569'
+  };
+
   return createPortal(
     <div
       className="account-modal-backdrop"
@@ -72,7 +98,7 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
     >
       <div
         className="account-modal-card"
-        style={{ maxWidth: 520, width: 'min(520px, 94vw)', padding: '24px 28px', boxSizing: 'border-box' }}
+        style={{ maxWidth: 520, width: 'min(520px, 94vw)', padding: '24px 26px', boxSizing: 'border-box' }}
       >
         <div style={{ marginBottom: 16 }}>
           <p className="card-kicker" style={{ color: '#1F7337', marginBottom: 6 }}>
@@ -90,57 +116,89 @@ export default function FirstLoginPasswordModal({ user, onCompleted, onLogout })
         {errorMsg && <div className="form-error" style={{ marginBottom: 12 }}>{errorMsg}</div>}
 
         <form onSubmit={handleSubmit}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 14 }}>
-            Mật khẩu tạm hiện tại *
-            <input
-              type={showPwd ? 'text' : 'password'}
-              required
-              autoFocus
-              disabled={submitting}
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Nhập mật khẩu tạm vừa đăng nhập"
-              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
-            />
-          </label>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 14 }}>
-            Mật khẩu cá nhân mới (tối thiểu {MIN_PASSWORD_LENGTH} ký tự) *
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+            <label htmlFor="flp-current-pwd" style={{ fontSize: 13.5, fontWeight: 700, color: '#1E293B' }}>
+              Mật khẩu tạm hiện tại *
+            </label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
-                type={showPwd ? 'text' : 'password'}
+                id="flp-current-pwd"
+                name="current_temp_password"
+                type={visibleFields.current ? 'text' : 'password'}
+                required
+                autoFocus
+                disabled={submitting}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Nhập mật khẩu tạm vừa đăng nhập"
+                style={inputStyle}
+              />
+              <button
+                type="button"
+                onClick={() => toggleField('current')}
+                aria-label={visibleFields.current ? 'Ẩn mật khẩu tạm' : 'Hiện mật khẩu tạm'}
+                style={eyeBtnStyle}
+              >
+                <Icon name={visibleFields.current ? 'eyeOff' : 'eye'} size={17} />
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+            <label htmlFor="flp-new-pwd" style={{ fontSize: 13.5, fontWeight: 700, color: '#1E293B' }}>
+              Mật khẩu cá nhân mới (tối thiểu {MIN_PASSWORD_LENGTH} ký tự) *
+            </label>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                id="flp-new-pwd"
+                name="new_personal_password"
+                type={visibleFields.next ? 'text' : 'password'}
                 required
                 minLength={MIN_PASSWORD_LENGTH}
                 disabled={submitting}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder={`Từ ${MIN_PASSWORD_LENGTH} ký tự, không trùng tên tài khoản`}
-                style={{ width: '100%', boxSizing: 'border-box', padding: '10px 40px 10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
+                style={inputStyle}
               />
               <button
                 type="button"
-                onClick={() => setShowPwd((v) => !v)}
-                aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                style={{ position: 'absolute', right: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', color: '#475569' }}
+                onClick={() => toggleField('next')}
+                aria-label={visibleFields.next ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                style={eyeBtnStyle}
               >
-                <Icon name={showPwd ? 'eyeOff' : 'eye'} size={17} />
+                <Icon name={visibleFields.next ? 'eyeOff' : 'eye'} size={17} />
               </button>
             </div>
-          </label>
+          </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, fontWeight: 700, color: '#1E293B', marginBottom: 4 }}>
-            Nhập lại mật khẩu mới *
-            <input
-              type={showPwd ? 'text' : 'password'}
-              required
-              minLength={MIN_PASSWORD_LENGTH}
-              disabled={submitting}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Nhập lại khớp mật khẩu cá nhân mới"
-              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 10, border: '1.5px solid #DFD3B6', background: '#FFFDF9', fontSize: 14 }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 4 }}>
+            <label htmlFor="flp-confirm-pwd" style={{ fontSize: 13.5, fontWeight: 700, color: '#1E293B' }}>
+              Nhập lại mật khẩu mới *
+            </label>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                id="flp-confirm-pwd"
+                name="confirm_personal_password"
+                type={visibleFields.confirm ? 'text' : 'password'}
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                disabled={submitting}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Nhập lại khớp mật khẩu cá nhân mới"
+                style={inputStyle}
+              />
+              <button
+                type="button"
+                onClick={() => toggleField('confirm')}
+                aria-label={visibleFields.confirm ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                style={eyeBtnStyle}
+              >
+                <Icon name={visibleFields.confirm ? 'eyeOff' : 'eye'} size={17} />
+              </button>
+            </div>
+          </div>
 
           <div
             style={{

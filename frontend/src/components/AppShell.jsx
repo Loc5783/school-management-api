@@ -995,9 +995,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [location.pathname, location.search]);
 
-  // Luồng SSE thời gian thực cô lập đúng nhà trường: phục vụ cả Máy chấm công lẫn Đồng bộ Suất ăn Nhà Bếp LIVE
+  // Luồng SSE thời gian thực cô lập đúng nhà trường (dùng vé ngắn hạn 60s thay vì lộ JWT trên URL — [BUG-07])
   useEffect(() => {
     const token = localStorage.getItem('token');
+    if (user?.mustChangePassword) {
+      return undefined;
+    }
     const canReceiveLiveGate = ['admin', 'principal', 'teacher', 'guard', 'hr', 'chef'].includes(user?.role);
     const hasLiveCapableModule =
       isTenantModuleEnabled('timekeeping', tenant) ||
@@ -1007,8 +1010,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       return undefined;
     }
 
-    const streamUrl = `/api/v1/timekeeping/live-stream?streamToken=${encodeURIComponent(token)}`;
-    const es = new window.EventSource(streamUrl);
+    let cancelled = false;
+    let es = null;
     const toastTimers = new Set();
     let consecutiveErrors = 0;
 
@@ -1020,12 +1023,9 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         window.dispatchEvent(new CustomEvent('hoanang:campus-live-event', { detail: parsed }));
         window.dispatchEvent(new CustomEvent('kindexa:campus-live-event', { detail: parsed }));
 
-        // Sự kiện đồng bộ ngầm số suất Bếp không bật popup/chuông làm phiền người dùng
         if (parsed.type === 'KITCHEN_SERVING_SYNC') {
           return;
         }
-
-        // Với Giáo viên đứng lớp: chỉ bật chuông & thông báo nổi cho sự kiện quét mặt của Học sinh (bỏ qua quét lỗi / nhân sự)
         if (user?.role === 'teacher' && parsed.type && parsed.type !== 'STUDENT_GATE_SCAN') {
           return;
         }
@@ -1046,22 +1046,34 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
     const handleStreamError = () => {
       consecutiveErrors += 1;
-      // Ngắt kết nối lại vô tận nếu token hết hạn hoặc module vừa bị thu hồi (HTTP 401/403)
       if (consecutiveErrors >= 4 || !localStorage.getItem('token')) {
-        es.close();
+        es?.close();
       }
     };
 
-    es.addEventListener('campus_event', handleCampusEvent);
-    es.addEventListener('error', handleStreamError);
+    api
+      .post('/v1/timekeeping/live-stream-ticket', {}, { disableRetry: true })
+      .then((res) => {
+        if (cancelled) return;
+        const ticket = res.data?.ticket;
+        if (!ticket) return;
+        es = new window.EventSource(`/api/v1/timekeeping/live-stream?streamToken=${encodeURIComponent(ticket)}`);
+        es.addEventListener('campus_event', handleCampusEvent);
+        es.addEventListener('error', handleStreamError);
+      })
+      .catch(() => {});
+
     return () => {
+      cancelled = true;
       toastTimers.forEach((id) => window.clearTimeout(id));
       toastTimers.clear();
-      es.removeEventListener('campus_event', handleCampusEvent);
-      es.removeEventListener('error', handleStreamError);
-      es.close();
+      if (es) {
+        es.removeEventListener('campus_event', handleCampusEvent);
+        es.removeEventListener('error', handleStreamError);
+        es.close();
+      }
     };
-  }, [tenant, user?.role]);
+  }, [tenant, user?.role, user?.mustChangePassword]);
   const currentLocationKey = `${location.pathname}${location.search}`;
   const [prevLocationKey, setPrevLocationKey] = useState(currentLocationKey);
 
@@ -2007,7 +2019,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         )}
         <TwoFactorRecommendationBanner user={user} />
         <div className="page-content">
-          {isPersistentLayout ? (
+          {user?.mustChangePassword ? (
+            <div className="content-card" style={{ padding: '42px 24px', textAlign: 'center', color: '#475569' }}>
+              Vui lòng hoàn tất thiết lập mật khẩu cá nhân của bạn ở hộp thoại bảo mật để bắt đầu làm việc.
+            </div>
+          ) : isPersistentLayout ? (
             <AppShellSlotContext.Provider value={slotContextValue}>
               <AppErrorBoundary inline resetKey={`${location.pathname}${location.search}`}>
                 <Suspense

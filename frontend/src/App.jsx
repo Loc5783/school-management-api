@@ -220,10 +220,10 @@ function DashboardRoute({ children }) {
   return <ForbiddenPage />;
 }
 
-function StudentManagementRoute({ children }) {
+function StudentEnrollmentRoute({ children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
-  if (['admin', 'principal', 'teacher', 'hr'].includes(user.role)) {
+  if (['admin', 'principal', 'hr'].includes(user.role) || isGeneralSupervisorTeacher(user)) {
     return children;
   }
   return <ForbiddenPage />;
@@ -368,9 +368,9 @@ function App() {
             {/* 1. Chức năng Hệ thống Trường, Phân hiệu, Tài khoản, Thiết bị & Nhật ký */}
             <Route path="/parent-accounts" element={<RoleRoute roles={['admin']}><Navigate to="/accounts?tab=parents" replace /></RoleRoute>} />
             <Route path="/accounts" element={<RoleRoute roles={['admin', 'hr']}><ModuleGateRoute moduleKey="accounts"><AccountManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/campuses" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal']}><SchoolCampusManagement /></ExecutiveFinanceOrRoleRoute>} />
+            <Route path="/campuses" element={<RoleRoute roles={['admin']}><SchoolCampusManagement /></RoleRoute>} />
             <Route path="/classrooms" element={<ClassroomRoute><ModuleGateRoute moduleKey="classrooms"><ClassroomManagement /></ModuleGateRoute></ClassroomRoute>} />
-            <Route path="/devices" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/devices" element={<RoleRoute roles={['admin', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
             <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournal /></RoleRoute>} />
             <Route path="/audit" element={<Navigate to="/audit-logs" replace />} />
 
@@ -386,12 +386,12 @@ function App() {
             <Route path="/attendance/leave-requests" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceLeaveManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/leaves" element={<Navigate to="/attendance/leave-requests" replace />} />
             <Route path="/daily-care" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="daily_care"><DailyCare /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/students" element={<StudentManagementRoute><ModuleGateRoute moduleKey="students"><StudentList /></ModuleGateRoute></StudentManagementRoute>} />
-            <Route path="/students/new" element={<RoleRoute roles={['admin', 'principal', 'teacher', 'hr']}><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/students" element={<RoleRoute roles={['admin', 'principal', 'teacher', 'hr']}><ModuleGateRoute moduleKey="students"><StudentList /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/students/new" element={<StudentEnrollmentRoute><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></StudentEnrollmentRoute>} />
             <Route path="/students/:id" element={<RoleRoute roles={['admin', 'principal', 'teacher', 'hr']}><ModuleGateRoute moduleKey="students"><StudentDetail /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/students/:id/edit" element={<RoleRoute roles={['admin', 'principal', 'teacher', 'hr']}><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/students/:id/edit" element={<StudentEnrollmentRoute><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></StudentEnrollmentRoute>} />
             <Route path="/student-profile-change-requests" element={<ProfileRequestsRoute><ModuleGateRoute moduleKey="students"><StudentProfileChangeRequests /></ModuleGateRoute></ProfileRequestsRoute>} />
-            <Route path="/parent-feedback" element={<RoleRoute roles={['admin', 'principal']}><ModuleGateRoute moduleKey="feedback"><ParentFeedbackManagement /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/parent-feedback" element={<RoleRoute roles={['principal']}><ModuleGateRoute moduleKey="feedback"><ParentFeedbackManagement /></ModuleGateRoute></RoleRoute>} />
 
             {/* 4. Bếp ăn Bán trú, Cơ sở vật chất & An ninh Cổng */}
             <Route path="/kitchen" element={<RoleRoute roles={['admin', 'chef', 'principal']}><ModuleGateRoute moduleKey="nutrition"><ChefDashboard /></ModuleGateRoute></RoleRoute>} />

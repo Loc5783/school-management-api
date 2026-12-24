@@ -83,11 +83,31 @@ const mutationGate = (req, res, next) => {
   next();
 };
 
+const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
+
+/**
+ * Chỉ cho phép Ban Giám hiệu, Admin trường, HR hoặc Tổng phụ trách tiếp nhận mới / nhập Excel học sinh;
+ * Giáo viên đứng lớp thông thường không được tự thêm mới hoặc import học sinh ([BUG-08]).
+ */
+const allowStudentEnrollmentRole = async (req, res, next) => {
+  const role = req.user?.role;
+  if (['admin', 'principal', 'hr'].includes(role)) {
+    return next();
+  }
+  if (role === 'teacher' && (await hasSchoolWideReadAccessAsync(req.user))) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: 'Giáo viên đứng lớp không có quyền tự tiếp nhận mới hoặc nhập Excel học sinh. Vui lòng liên hệ Ban Giám hiệu hoặc bộ phận Tuyển sinh.'
+  });
+};
+
 // Excel template & import endpoints (mounted before router.param to avoid shadowing)
-router.get('/excel/template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
-router.get('/import-template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
-router.post('/excel/preview', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), handleUpload, previewExcelImport);
-router.post('/excel/confirm', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), confirmExcelImport);
+router.get('/excel/template', mutationGate, schoolAuthMiddleware, allowStudentEnrollmentRole, downloadExcelTemplate);
+router.get('/import-template', mutationGate, schoolAuthMiddleware, allowStudentEnrollmentRole, downloadExcelTemplate);
+router.post('/excel/preview', mutationGate, schoolAuthMiddleware, allowStudentEnrollmentRole, handleUpload, previewExcelImport);
+router.post('/excel/confirm', mutationGate, schoolAuthMiddleware, allowStudentEnrollmentRole, confirmExcelImport);
 
 // Guard against route parameter shadowing for other routes
 router.param('id', (req, res, next, id) => {
@@ -112,7 +132,7 @@ router.post('/:id/transfer', (req, res, next) => {
 }, schoolAuthMiddleware, roleCheck(['admin', 'hr', 'principal']), transferStudentClassroom);
 
 // Student mutation endpoints
-router.post('/', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), createStudent);
+router.post('/', mutationGate, schoolAuthMiddleware, allowStudentEnrollmentRole, createStudent);
 router.get('/:id', schoolAuthMiddleware, getStudentById);
 router.put('/:id', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr', 'parent']), updateStudent);
 router.patch('/:id/status', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal']), changeStudentStatus);

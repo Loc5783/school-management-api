@@ -76,7 +76,8 @@ export default function InternalNotices() {
   const canSendDirective = ['admin', 'principal'].includes(role);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const canShowTimesheets = isTenantModuleEnabled('hr') || isTenantModuleEnabled('timekeeping');
+  const canShowTimesheets =
+    role !== 'admin' && (isTenantModuleEnabled('hr') || isTenantModuleEnabled('timekeeping'));
   const requestedTab = searchParams.get('tab');
   const validTabs = ['announcements', ...(canShowTimesheets ? ['timesheets'] : []), 'reminders'];
   const tab = validTabs.includes(requestedTab) ? requestedTab : 'announcements';

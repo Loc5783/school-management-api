@@ -67,7 +67,8 @@ const changeMyPassword = async (req, res) => {
       $set: {
         passwordHash: await hashPassword(newPassword),
         'handoverSlip.encryptedPassword': { iv: '', tag: '', cipherText: '' },
-        'handoverSlip.passwordChangedByUser': true
+        'handoverSlip.passwordChangedByUser': true,
+        'securitySettings.mustChangePassword': false
       },
       $inc: { authVersion: 1 }
     });

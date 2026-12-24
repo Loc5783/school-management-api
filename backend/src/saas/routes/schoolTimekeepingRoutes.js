@@ -112,6 +112,14 @@ router.patch('/corrections/:id/reject', roleCheck([...approvalRoles, 'hr']), rej
 router.post('/recalculate/:date', roleCheck(approvalRoles), recalculateAttendance);
 
 // 5. Timekeeping Device, Local LAN Connector (127.0.0.1:18686), Dynamic Webhook & Live SSE Stream
+router.post('/live-stream-ticket', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr', 'chef']), (req, res) => {
+  if (!req.user || !req.tenant) {
+    return res.status(401).json({ success: false, message: 'Phiên làm việc không hợp lệ' });
+  }
+  const { generateSseStreamTicket } = require('../utils/saasJwt');
+  const ticket = generateSseStreamTicket(req.user, req.tenant, '60s');
+  return res.json({ success: true, ticket });
+});
 router.get('/live-stream', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr', 'chef']), deviceCtrl.streamCampusLiveEvents);
 router.get('/live-events', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr']), deviceCtrl.getCampusRecentLiveEvents);
 router.get('/connector-package', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.downloadConnectorPackage);
