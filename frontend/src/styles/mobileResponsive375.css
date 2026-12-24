@@ -60,8 +60,12 @@ html body .akb-hub-pills {
   }
 }
 
-/* 6. Khử tràn ngang 21px trên thẻ trường nhanh ở màn Mobile 375×812 (UI-12) */
+/* 6. Khử tràn ngang thẻ trường nhanh ở màn Mobile 375×812 (UI-12) */
 @media (max-width: 560px) {
+  html body .sa-quick-support-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
   html body .sa-quick-school-box {
     min-width: 0 !important;
     max-width: 100% !important;

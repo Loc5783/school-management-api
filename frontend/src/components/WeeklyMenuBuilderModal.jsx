@@ -416,8 +416,16 @@ export default function WeeklyMenuBuilderModal({
       if (cls && isNurseryClass(cls)) return 'nursery';
       return 'preschool';
     }
+    const scoped = Array.isArray(campusScopedClassrooms) ? campusScopedClassrooms : [];
+    if (scoped.length > 0) {
+      const hasInfant = scoped.some((c) => /^6-12m/i.test(c?.ageGroup || ''));
+      if (!hasInfant) {
+        const hasNursery = scoped.some((c) => isNurseryClass(c));
+        return hasNursery ? 'all_non_infant' : 'preschool';
+      }
+    }
     return 'all';
-  }, [autoAgeGroup, applyScope, classrooms, menuForm?.classroomId]);
+  }, [autoAgeGroup, applyScope, classrooms, campusScopedClassrooms, menuForm?.classroomId]);
 
   const liveCompatibility = useMemo(() => {
     const extractDaySlots = (dayObj = {}) => ({
@@ -464,8 +472,14 @@ export default function WeeklyMenuBuilderModal({
           ? null
           : [catalogCategory];
 
+    const excludeInfantOnly = effectiveTargetAgeForCheck !== 'infant' && effectiveTargetAgeForCheck !== 'all';
+    const isInfantOnlyDish = (d) =>
+      /\bnhũ\s*nhi\b/i.test(String(d?.name || '')) ||
+      (Array.isArray(d?.ageGroup) && d.ageGroup.length > 0 && d.ageGroup.every((ag) => /^6-12m$/i.test(String(ag))));
+
     const matched = mergedDishes.filter((dish) => {
-      // Nếu người dùng đang gõ tìm kiếm cụ thể thì tìm trên toàn bộ kho món để không bị sót
+      if (excludeInfantOnly && isInfantOnlyDish(dish)) return false;
+      // Nếu người dùng đang gõ tìm kiếm cụ thể thì tìm trên toàn bộ kho món phù hợp độ tuổi để không bị sót
       if (!q && allowedCats && !allowedCats.includes(dish.category)) return false;
       if (dishSourceFilter === 'platform' && !dish.isSystemTemplate) return false;
       if (dishSourceFilter === 'school' && dish.isSystemTemplate) return false;

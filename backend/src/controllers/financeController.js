@@ -833,12 +833,22 @@ const getAccountingProcurementOverview = async (req, res) => {
             ...tenantFilter,
             ...(scopedReqIdsForOrders !== null ? { requestId: { $in: scopedReqIdsForOrders } } : {})
         };
-        const [requests, orders] = await Promise.all([
+        const [rawRequests, orders] = await Promise.all([
             ProcurementRequest.find(reqFilter)
-                .select('requesterName category totalEstimatedCost status createdAt campus campusCode').sort({ createdAt: -1 }).lean(),
+                .select('requesterName category totalEstimatedCost items status createdAt campus campusCode').sort({ createdAt: -1 }).lean(),
             PurchaseOrder.find(poFilter)
                 .select('orderCode supplierName totalAmount status orderDate').sort({ orderDate: -1 }).lean()
         ]);
+        const requests = rawRequests.map(({ items, ...rest }) => {
+            const computedCost =
+                Number(rest.totalEstimatedCost) > 0
+                    ? Number(rest.totalEstimatedCost)
+                    : (Array.isArray(items) ? items : []).reduce(
+                          (s, it) => s + (Number(it?.totalEstimated) || Number(it?.quantity || 0) * Number(it?.estimatedPrice || 0)),
+                          0
+                      );
+            return { ...rest, totalEstimatedCost: computedCost };
+        });
         return res.json({ success: true, data: {
             period, requests, orders,
             pendingEstimate: requests.reduce((sum, item) => sum + (Number(item.totalEstimatedCost) || 0), 0),

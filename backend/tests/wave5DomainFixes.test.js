@@ -87,17 +87,30 @@ describe('Wave 5 — Domain Edge Cases & Business Rules', () => {
     const now = new Date();
     const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
     const yyyy = now.getUTCFullYear();
-    await ProcurementRequest.create({
-      tenantId: tenant._id,
-      requesterId: accountant._id,
-      requesterName: 'Cô Giáo Lớp Mầm',
-      requesterDepartment: 'Lớp Mầm 1',
-      category: 'stationery',
-      reason: 'Mua học cụ Montessori cho lớp Mầm 1',
-      items: [{ itemName: 'Bộ thẻ học liệu', quantity: 3, unit: 'bộ', estimatedPrice: 300000, totalEstimated: 900000 }],
-      totalEstimatedCost: 900000,
-      status: 'approved_l2'
-    });
+    await ProcurementRequest.create([
+      {
+        tenantId: tenant._id,
+        requesterId: accountant._id,
+        requesterName: 'Cô Giáo Lớp Mầm',
+        requesterDepartment: 'Lớp Mầm 1',
+        category: 'stationery',
+        reason: 'Mua học cụ Montessori cho lớp Mầm 1',
+        items: [{ itemName: 'Bộ thẻ học liệu', quantity: 3, unit: 'bộ', estimatedPrice: 300000, totalEstimated: 900000 }],
+        totalEstimatedCost: 900000,
+        status: 'approved_l2'
+      },
+      {
+        tenantId: tenant._id,
+        requesterId: accountant._id,
+        requesterName: 'Cô Giáo Lớp Chồi',
+        requesterDepartment: 'Lớp Chồi 2',
+        category: 'stationery',
+        reason: 'Mua bộ xếp hình gỗ (chưa gán sẵn totalEstimatedCost)',
+        items: [{ itemName: 'Xếp hình gỗ', quantity: 2, unit: 'bộ', estimatedPrice: 450000 }],
+        totalEstimatedCost: 0,
+        status: 'approved_l2'
+      }
+    ]);
 
     const token = generateSchoolUserToken(accountant, tenant);
     const res = await request(app)
@@ -105,8 +118,8 @@ describe('Wave 5 — Domain Edge Cases & Business Rules', () => {
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
-    expect(res.body.data.requests).toHaveLength(1);
-    expect(res.body.data.pendingEstimate).toBe(900000);
+    expect(res.body.data.requests).toHaveLength(2);
+    expect(res.body.data.pendingEstimate).toBe(1800000);
   });
 
   test('[BUG-15] resolveMonthlyEmployeeInsuranceDeduction exempts BHXH when >= 14 unpaid days in month', () => {

@@ -29,16 +29,28 @@ const STATUS_LABEL = {
   suspended: 'Tạm khóa'
 };
 
-const EMPTY_CREATE_FORM = {
+const generateRandomParentTempPassword = () => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$?';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 12) chars.push(pick(all));
+  return chars.sort(() => Math.random() - 0.5).join('');
+};
+
+const createEmptyParentForm = () => ({
   fullName: '',
   phone: '',
   email: '',
   username: '',
   usernameManuallyEdited: false,
-  password: '12345678',
+  password: generateRandomParentTempPassword(),
   registrationNote: '',
   selectedStudentIds: []
-};
+});
 
 const normalizePhonePreview = (raw) => {
   if (!raw) return '';
@@ -82,7 +94,7 @@ export default function ParentAccountManagement({
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showCreatePassword, setShowCreatePassword] = useState(false);
-  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
+  const [createForm, setCreateForm] = useState(() => createEmptyParentForm());
   const [createStudentSearch, setCreateStudentSearch] = useState('');
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -539,7 +551,7 @@ export default function ParentAccountManagement({
     try {
       const res = await createParentAccount({
         username: cleanUsername || undefined,
-        password: createForm.password || '12345678',
+        password: createForm.password || generateRandomParentTempPassword(),
         profile: {
           fullName: createForm.fullName.trim(),
           phone: cleanPhone,
@@ -551,7 +563,7 @@ export default function ParentAccountManagement({
       const created = res.data?.data;
       const mergedExisting = Boolean(res.data?.mergedExisting);
       setShowCreateModal(false);
-      setCreateForm(EMPTY_CREATE_FORM);
+      setCreateForm(createEmptyParentForm());
       setCreateStudentSearch('');
       if (typeof onAccountIssued === 'function' && !mergedExisting) {
         onAccountIssued(created);
@@ -561,7 +573,7 @@ export default function ParentAccountManagement({
         type: 'success',
         text:
           res.data?.message ||
-          `Đã cấp tài khoản phụ huynh @${created?.username || cleanUsername} (mật khẩu khởi tạo: ${createForm.password || '12345678'}).`,
+          `Đã cấp tài khoản phụ huynh @${created?.username || cleanUsername} kèm mật khẩu tạm riêng trên Phiếu bàn giao.`,
         showHandoverCta: Boolean(onOpenHandoverTab && !mergedExisting)
       });
     } catch (error) {
@@ -634,19 +646,9 @@ export default function ParentAccountManagement({
             </h3>
             <p style={{ margin: 0, fontSize: 13.5, color: '#334155', lineHeight: 1.5 }}>
               Ưu tiên <strong>Phụ huynh 1</strong> làm đại diện chính · Tên đăng nhập là{' '}
-              <strong>Số điện thoại</strong> (hoặc <strong>Email</strong> nếu chưa có SĐT) · Mật khẩu mặc định{' '}
-              <code
-                style={{
-                  padding: '2px 7px',
-                  borderRadius: 6,
-                  background: '#fef3c7',
-                  color: '#92400e',
-                  fontWeight: 800
-                }}
-              >
-                12345678
-              </code>
-              . Nếu học sinh mới trùng SĐT/Email với phụ huynh đã có tài khoản, hệ thống tự động{' '}
+              <strong>Số điện thoại</strong> (hoặc <strong>Email</strong> nếu chưa có SĐT) · Mỗi tài khoản được tự sinh{' '}
+              <strong>mật khẩu tạm ngẫu nhiên 12 ký tự</strong> in trên Phiếu bàn giao (bắt buộc đổi ở lần đăng nhập đầu).
+              Nếu học sinh mới trùng SĐT/Email với phụ huynh đã có tài khoản, hệ thống tự động{' '}
               <strong>cộng thêm con</strong> vào tài khoản đó.
             </p>
 
@@ -785,7 +787,7 @@ export default function ParentAccountManagement({
                 className="button button-secondary"
                 onClick={() => {
                   setCreateError('');
-                  setCreateForm(EMPTY_CREATE_FORM);
+                  setCreateForm(createEmptyParentForm());
                   setCreateStudentSearch('');
                   setShowCreateModal(true);
                 }}
@@ -1317,7 +1319,7 @@ export default function ParentAccountManagement({
                       color: '#92400e'
                     }}
                   >
-                    {syncPreviewData.defaultPassword || '12345678'}
+                    {syncPreviewData.defaultPassword || 'Ngẫu nhiên 12 ký tự riêng từng TK'}
                   </code>
                   <span style={{ display: 'block', fontSize: 12, color: '#334155' }}>không đổi MK tài khoản cũ</span>
                 </div>
@@ -1413,7 +1415,7 @@ export default function ParentAccountManagement({
                   marginBottom: 14
                 }}
               >
-                Nhập <strong>Số điện thoại</strong> hoặc <strong>Email</strong> của Phụ huynh 1 để tự động làm Tên đăng nhập (mật khẩu mặc định <strong>12345678</strong>). Nếu SĐT/Email đã có tài khoản trong trường, hệ thống tự động <strong>cộng thêm bé đã chọn</strong> vào tài khoản đó.
+                Nhập <strong>Số điện thoại</strong> hoặc <strong>Email</strong> của Phụ huynh 1 để tự động làm Tên đăng nhập (kèm <strong>mật khẩu tạm ngẫu nhiên 12 ký tự</strong> in trên Phiếu bàn giao). Nếu SĐT/Email đã có tài khoản trong trường, hệ thống tự động <strong>cộng thêm bé đã chọn</strong> vào tài khoản đó.
               </div>
 
               <div className="student-form-grid">
@@ -1462,12 +1464,12 @@ export default function ParentAccountManagement({
                   />
                 </label>
                 <label className="form-wide">
-                  Mật khẩu mặc định ban đầu (tối thiểu 6 ký tự) *
+                  Mật khẩu tạm bàn giao (tối thiểu 10 ký tự) *
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       type={showCreatePassword ? 'text' : 'password'}
                       required
-                      minLength="6"
+                      minLength="10"
                       maxLength="72"
                       value={createForm.password}
                       onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
@@ -1483,9 +1485,9 @@ export default function ParentAccountManagement({
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => setCreateForm((c) => ({ ...c, password: '12345678' }))}
+                      onClick={() => setCreateForm((c) => ({ ...c, password: generateRandomParentTempPassword() }))}
                     >
-                      Mặc định 12345678
+                      Tạo mật khẩu ngẫu nhiên
                     </button>
                   </div>
                 </label>
